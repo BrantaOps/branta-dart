@@ -1921,7 +1921,7 @@ void main() {
         setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
         setupRecipient(_encryptedSolanaUsdc, _solanaUsdcRecipient);
 
-        // Both scans send the USDT ciphertext as branta_id. Only the token named in the URI binds.
+        // Each scan sends its own rail's ciphertext as branta_id. Only the token named in the URI binds.
         client.setupGetPayments(_encryptedSolanaUsdt, [dualToken()]);
         client.setupGetPayments(_encryptedSolanaUsdc, [dualToken()]);
         final usdcScan = await service.verify(
