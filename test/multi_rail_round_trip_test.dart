@@ -61,10 +61,16 @@ String _uniq() {
 EvmTokenRail _railFor(DestinationType type) =>
     evmTokenRails.firstWhere((rail) => rail.type == type);
 
+SolanaTokenRail _solanaRailFor(DestinationType type) =>
+    solanaTokenRails.firstWhere((rail) => rail.type == type);
+
+bool _isSolana(DestinationType type) =>
+    solanaTokenRails.any((rail) => rail.type == type);
+
 String _brantaQuery(String encrypted, String secret) =>
     'branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 
-/// bitcoin: URI for bitcoin, ERC-681 transfer URI for every EVM rail.
+/// bitcoin: URI for bitcoin, Solana Pay URI for the Solana rails, ERC-681 transfer URI for every EVM rail.
 String _secretKeyUri(
   DestinationType type,
   String recipient,
@@ -74,12 +80,19 @@ String _secretKeyUri(
   if (type == DestinationType.bitcoinAddress) {
     return 'bitcoin:$recipient?${_brantaQuery(encrypted, secret)}';
   }
+  if (_isSolana(type)) {
+    final rail = _solanaRailFor(type);
+    return 'solana:$recipient?spl-token=${rail.mint}&amount=1&${_brantaQuery(encrypted, secret)}';
+  }
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$recipient&uint256=1000000&${_brantaQuery(encrypted, secret)}';
 }
 
 String _uriWithoutBranta(DestinationType type, String recipient) {
   if (type == DestinationType.bitcoinAddress) return 'bitcoin:$recipient';
+  if (_isSolana(type)) {
+    return 'solana:$recipient?spl-token=${_solanaRailFor(type).mint}&amount=1';
+  }
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$recipient&uint256=1000000';
 }
@@ -150,6 +163,16 @@ const _secretKeyRails = <_SecretKeyRail>[
     swapped: '0x1111111111111111111111111111111111111119',
     caseFold: true,
   ),
+  _SecretKeyRail(
+    type: DestinationType.usdcSolana,
+    address: 'H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA',
+    swapped: 'DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL',
+  ),
+  _SecretKeyRail(
+    type: DestinationType.usdtSolana,
+    address: 'DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL',
+    swapped: 'H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA',
+  ),
 ];
 
 const _postOnlyRails = <_PostOnlyRail>[
@@ -162,16 +185,6 @@ const _postOnlyRails = <_PostOnlyRail>[
     type: DestinationType.usdtTon,
     scheme: 'ton',
     address: 'EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by',
-  ),
-  _PostOnlyRail(
-    type: DestinationType.usdtSolana,
-    scheme: 'sol',
-    address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
-  ),
-  _PostOnlyRail(
-    type: DestinationType.usdcSolana,
-    scheme: 'sol',
-    address: '7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf',
   ),
 ];
 
@@ -423,5 +436,46 @@ void main() {
       },
       timeout: const Timeout(Duration(seconds: 45)),
     );
+
+    test('a Solana dual-token payment binds only the scanned token', () async {
+      const usdc = 'H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA';
+      const usdt = 'DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL';
+      final payment = PaymentBuilder()
+          .addDestination(usdc, type: DestinationType.usdcSolana)
+          .addDestination(usdt, type: DestinationType.usdtSolana)
+          .setTtl(180)
+          .build();
+
+      final created = await service.addPayment(payment);
+      final encryptedUsdc = created.payment.destinations[0].value;
+      final secret = created.secret;
+
+      final matchUsdc = await service.verify(
+        _secretKeyUri(DestinationType.usdcSolana, usdc, encryptedUsdc, secret),
+      );
+      expect(matchUsdc.status, equals(VerifyStatus.match));
+      expect(
+        matchUsdc.matchedDestinations.map((d) => d.type),
+        equals([DestinationType.usdcSolana]),
+      );
+      final usdtDest = matchUsdc.payments.single.destinations
+          .where((d) => d.type == DestinationType.usdtSolana)
+          .single;
+      expect(usdtDest.isEncrypted, isTrue);
+
+      final matchUsdt = await service.verify(
+        _secretKeyUri(DestinationType.usdtSolana, usdt, encryptedUsdc, secret),
+      );
+      expect(matchUsdt.status, equals(VerifyStatus.match));
+      expect(
+        matchUsdt.matchedDestinations.map((d) => d.type),
+        equals([DestinationType.usdtSolana]),
+      );
+
+      final swapped = await service.verify(
+        _secretKeyUri(DestinationType.usdcSolana, usdt, encryptedUsdc, secret),
+      );
+      expect(swapped.status, equals(VerifyStatus.tampered));
+    }, timeout: const Timeout(Duration(seconds: 45)));
   }, skip: skipLive);
 }

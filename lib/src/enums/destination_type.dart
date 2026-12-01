@@ -104,16 +104,47 @@ DestinationType? evmTokenType(int chainId, String contract) {
   return null;
 }
 
+/// A Solana Pay `solana:<recipient>?spl-token=<mint>` rail.
+/// Package-private — not re-exported from `package:branta/branta.dart`.
+class SolanaTokenRail {
+  /// Base58, so lookup is case-sensitive.
+  final String mint;
+  final DestinationType type;
+
+  const SolanaTokenRail(this.mint, this.type);
+}
+
+/// The `spl-token` mint selects one destination type.
+const List<SolanaTokenRail> solanaTokenRails = [
+  SolanaTokenRail(
+    'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    DestinationType.usdcSolana,
+  ),
+  SolanaTokenRail(
+    'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+    DestinationType.usdtSolana,
+  ),
+];
+
+DestinationType? solanaTokenType(String mint) {
+  for (final rail in solanaTokenRails) {
+    if (rail.mint == mint) return rail.type;
+  }
+  return null;
+}
+
+/// Solana addresses are case-sensitive base58.
+bool isSolanaType(DestinationType? type) =>
+    type != null && solanaTokenRails.any((rail) => rail.type == type);
+
 /// Address rails `addPayment` encrypts with one UUID secret.
-/// Tron, TON, and Solana are included because `addPayment` still encrypts them.
-/// They have no verify URI.
+/// Tron and TON are included so POST still works. They have no verify URI.
 final Set<DestinationType> _uuidSecretDestinationTypes = {
   DestinationType.bitcoinAddress,
   for (final rail in evmTokenRails) rail.type,
+  for (final rail in solanaTokenRails) rail.type,
   DestinationType.usdtTron,
   DestinationType.usdtTon,
-  DestinationType.usdtSolana,
-  DestinationType.usdcSolana,
 };
 
 /// Address rails encrypted with a random branta_secret (not a derived key).
