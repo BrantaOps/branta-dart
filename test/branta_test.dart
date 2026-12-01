@@ -208,6 +208,16 @@ const String _usdtSolanaAddress = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB'
 const String _encryptedUsdtSolanaAddress = 'encrypted-usdt-solana-address';
 const String _usdcSolanaAddress = '7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf';
 const String _encryptedUsdcSolanaAddress = 'encrypted-usdc-solana-address';
+const String _solanaUsdtRecipient =
+    'DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL';
+const String _solanaUsdcRecipient =
+    'H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA';
+const String _usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const String _usdtMint = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
+const String _bech32LookingSolanaRecipient =
+    'bc1Q7xqzJ8nVdh2YtqkRw3PfLmTs6BaUe9GcXz';
+const String _encryptedSolanaUsdt = 'encrypted-solana-usdt-recipient';
+const String _encryptedSolanaUsdc = 'encrypted-solana-usdc-recipient';
 
 EvmTokenRail _railFor(DestinationType type) =>
     evmTokenRails.firstWhere((rail) => rail.type == type);
@@ -222,6 +232,21 @@ String _transferUri(
 }) {
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$address&uint256=$amount&branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
+}
+
+SolanaTokenRail _solanaRailFor(DestinationType type) =>
+    solanaTokenRails.firstWhere((rail) => rail.type == type);
+
+/// Solana Pay transfer URI for one Solana rail, with the Branta params.
+String _solanaUri(
+  DestinationType type,
+  String recipient,
+  String encrypted, {
+  String secret = _secret,
+  String amount = '1',
+}) {
+  final rail = _solanaRailFor(type);
+  return 'solana:$recipient?spl-token=${rail.mint}&amount=$amount&branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 }
 
 /// One mixed-case deposit per rail, so a payment holding two rails never shares an address
@@ -690,6 +715,7 @@ void main() {
 
     for (final text in [
       'ethereum://[bad/transfer',
+      'solana://[bad/transfer',
       'bitcoin://[bad',
       'lightning://[bad',
     ]) {
@@ -746,6 +772,151 @@ void main() {
       expect(parser.destinationType, isNull);
       expect(parser.onChainEncryptionText, isNull);
     });
+
+    for (final rail in solanaTokenRails) {
+      test(
+        'Solana Pay binds the recipient and one type: ${rail.type.jsonValue}',
+        () {
+          final parser = QRParser(
+            'solana:$_solanaUsdtRecipient?spl-token=${rail.mint}&amount=1.5&branta_id=abc%2Bdef%3D&branta_secret=1234',
+          );
+          expect(parser.destination, equals(_solanaUsdtRecipient));
+          expect(parser.destinationType, equals(rail.type));
+          expect(parser.destinations, hasLength(1));
+          expect(parser.destinations.single.secretKey, isTrue);
+          expect(parser.expectedSecretKeyTypes, equals([rail.type]));
+          expect(parser.onChainEncryptionText, equals('abc+def='));
+          expect(parser.onChainEncryptionSecret, equals('1234'));
+          expect(parser.hasUnverifiableInstruction, isFalse);
+        },
+      );
+    }
+
+    test('Solana Pay scheme and keys are case-insensitive, values are not', () {
+      final parser = QRParser(
+        'SOLANA:$_solanaUsdtRecipient?SPL-TOKEN=$_usdcMint&Branta_Id=AbC&BRANTA_SECRET=SeC',
+      );
+      expect(parser.destination, equals(_solanaUsdtRecipient));
+      expect(parser.destinationType, equals(DestinationType.usdcSolana));
+      expect(parser.onChainEncryptionText, equals('AbC'));
+      expect(parser.onChainEncryptionSecret, equals('SeC'));
+    });
+
+    test('Solana Pay first repeated key wins', () {
+      final parser = QRParser(
+        'solana:$_solanaUsdtRecipient?spl-token=$_usdtMint&Spl-Token=$_usdcMint&branta_id=a&branta_id=b&branta_secret=s',
+      );
+      expect(parser.destinationType, equals(DestinationType.usdtSolana));
+      expect(parser.onChainEncryptionText, equals('a'));
+    });
+
+    test('Solana Pay amount and other params are not bound', () {
+      for (final extra in [
+        'amount=1',
+        'amount=999999999999.123456',
+        'memo=hi%20there&reference=$_solanaUsdcRecipient&label=x',
+      ]) {
+        final parser = QRParser(
+          'solana:$_solanaUsdtRecipient?spl-token=$_usdtMint&$extra&branta_id=a&branta_secret=b',
+        );
+        expect(parser.destinations, hasLength(1), reason: extra);
+        expect(parser.destination, equals(_solanaUsdtRecipient), reason: extra);
+        expect(
+          parser.expectedSecretKeyTypes,
+          equals([DestinationType.usdtSolana]),
+        );
+      }
+    });
+
+    test('Solana Pay recipient length accepts 32 and 44 characters', () {
+      for (final recipient in ['1' * 32, '1' * 44]) {
+        final parser = QRParser(
+          'solana:$recipient?spl-token=$_usdtMint&branta_id=a&branta_secret=b',
+        );
+        expect(parser.destination, equals(recipient));
+        expect(parser.destinationType, equals(DestinationType.usdtSolana));
+      }
+    });
+
+    test('Solana Pay params in the fragment are not read', () {
+      final parser = QRParser(
+        'solana:$_solanaUsdtRecipient?spl-token=$_usdtMint#&branta_id=abc&branta_secret=1234',
+      );
+      expect(parser.destinationType, equals(DestinationType.usdtSolana));
+      expect(parser.onChainEncryptionText, isNull);
+      expect(parser.hasBrantaParams(), isFalse);
+    });
+
+    test('Solana Pay query after a fragment is not read', () {
+      final parser = QRParser(
+        'solana:$_solanaUsdtRecipient#x?spl-token=$_usdtMint&branta_id=a&branta_secret=b',
+      );
+      expect(parser.destinationType, isNull);
+      expect(parser.expectedSecretKeyTypes, isNull);
+      expect(parser.onChainEncryptionText, isNull);
+      expect(parser.destinations.single.secretKey, isFalse);
+    });
+
+    test('Solana Pay fragment after the query is dropped', () {
+      final parser = QRParser(
+        'solana:$_solanaUsdtRecipient?spl-token=$_usdtMint&branta_id=a&branta_secret=b#x',
+      );
+      expect(parser.destination, equals(_solanaUsdtRecipient));
+      expect(parser.onChainEncryptionSecret, equals('b'));
+    });
+
+    for (final entry in <String, String>{
+      'no spl-token (native SOL)':
+          'solana:$_solanaUsdtRecipient?amount=1&branta_id=abc&branta_secret=1234',
+      'no query at all': 'solana:$_solanaUsdtRecipient',
+      'empty spl-token':
+          'solana:$_solanaUsdtRecipient?spl-token=&branta_id=abc&branta_secret=1234',
+      'unlisted mint':
+          'solana:$_solanaUsdtRecipient?spl-token=$_solanaUsdtRecipient&branta_id=abc&branta_secret=1234',
+      'lowercased mint':
+          'solana:$_solanaUsdtRecipient?spl-token=${_usdtMint.toLowerCase()}&branta_id=abc&branta_secret=1234',
+      'uppercased mint':
+          'solana:$_solanaUsdtRecipient?spl-token=${_usdtMint.toUpperCase()}&branta_id=abc&branta_secret=1234',
+      'transaction request URL':
+          'solana:https://example.com/pay?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'empty recipient':
+          'solana:?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'non-base58 recipient':
+          'solana:not-a-solana-address?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'slash before the recipient':
+          'solana:/$_solanaUsdtRecipient?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'double slash before the recipient':
+          'solana://$_solanaUsdtRecipient?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'recipient too short':
+          'solana:${'1' * 31}?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'recipient too long':
+          'solana:${'1' * 45}?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'recipient with 0':
+          'solana:${_solanaUsdtRecipient.substring(0, 43)}0?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'recipient with O':
+          'solana:${_solanaUsdtRecipient.substring(0, 43)}O?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'recipient with I':
+          'solana:${_solanaUsdtRecipient.substring(0, 43)}I?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'recipient with l':
+          'solana:${_solanaUsdtRecipient.substring(0, 43)}l?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'percent-encoded recipient':
+          'solana:%44cMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'path after the recipient':
+          'solana:$_solanaUsdtRecipient/x?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+      'wrong scheme':
+          'sol:$_solanaUsdtRecipient?spl-token=$_usdtMint&branta_id=abc&branta_secret=1234',
+    }.entries) {
+      test('Solana Pay does not bind: ${entry.key}', () {
+        final parser = QRParser(entry.value);
+        expect(parser.destination, equals(entry.value));
+        expect(parser.destinationType, isNull);
+        expect(parser.expectedSecretKeyTypes, isNull);
+        expect(parser.onChainEncryptionText, isNull);
+        expect(parser.onChainEncryptionSecret, isNull);
+        expect(parser.destinations.single.secretKey, isFalse);
+        expect(parser.hasUnverifiableInstruction, isFalse);
+      });
+    }
 
     test('bitcoin URI expects the bitcoin secret-key type', () {
       final parser = QRParser(
@@ -808,7 +979,33 @@ void main() {
       );
     });
 
-    test('isSecretKeyAddressType covers bitcoin, EVM rails, and post-only types', () {
+    test('solanaTokenRails select one type per mint', () {
+      expect(solanaTokenRails, hasLength(2));
+      expect(
+        solanaTokenRails.map((r) => r.type),
+        equals([DestinationType.usdcSolana, DestinationType.usdtSolana]),
+      );
+      expect(solanaTokenType(_usdcMint), equals(DestinationType.usdcSolana));
+      expect(solanaTokenType(_usdtMint), equals(DestinationType.usdtSolana));
+    });
+
+    test('solanaTokenType is case-sensitive and misses unlisted mints', () {
+      expect(solanaTokenType(_usdcMint.toLowerCase()), isNull);
+      expect(solanaTokenType(_usdtMint.toUpperCase()), isNull);
+      expect(solanaTokenType(_solanaUsdtRecipient), isNull);
+      expect(solanaTokenType(''), isNull);
+    });
+
+    test('isSolanaType covers only the Solana tokens', () {
+      expect(isSolanaType(DestinationType.usdcSolana), isTrue);
+      expect(isSolanaType(DestinationType.usdtSolana), isTrue);
+      expect(isSolanaType(DestinationType.usdtPolygon), isFalse);
+      expect(isSolanaType(DestinationType.usdtTron), isFalse);
+      expect(isSolanaType(DestinationType.bitcoinAddress), isFalse);
+      expect(isSolanaType(null), isFalse);
+    });
+
+    test('isSecretKeyAddressType covers bitcoin, EVM and Solana rails, and post-only types', () {
       expect(isSecretKeyAddressType(DestinationType.bitcoinAddress), isTrue);
       for (final rail in evmTokenRails) {
         expect(
@@ -817,12 +1014,17 @@ void main() {
           reason: rail.type.jsonValue,
         );
       }
-      // Tron, TON, and Solana still encrypt on addPayment. They have no verify URI.
+      for (final rail in solanaTokenRails) {
+        expect(
+          isSecretKeyAddressType(rail.type),
+          isTrue,
+          reason: rail.type.jsonValue,
+        );
+      }
+      // Tron and TON still encrypt on addPayment. They have no verify URI.
       for (final type in [
         DestinationType.usdtTron,
         DestinationType.usdtTon,
-        DestinationType.usdtSolana,
-        DestinationType.usdcSolana,
       ]) {
         expect(isSecretKeyAddressType(type), isTrue, reason: type.jsonValue);
       }
@@ -1538,8 +1740,303 @@ void main() {
       expect(client.getPaymentsCalls, isEmpty);
     });
 
+    group('Solana Pay transfer', () {
+      void setupRecipient(String encrypted, String recipient) =>
+          aes.setupDecryptResult(encrypted, _secret, recipient);
+
+      for (final rail in solanaTokenRails) {
+        final type = rail.type;
+        final recipient = type == DestinationType.usdtSolana
+            ? _solanaUsdtRecipient
+            : _solanaUsdcRecipient;
+        final encrypted = 'encrypted-${type.jsonValue}';
+
+        test(
+          '${type.jsonValue} matches and returns the scanned type',
+          () async {
+            setupRecipient(encrypted, recipient);
+            client.setupGetPayments(encrypted, [
+              _encryptedPayment(encrypted, type),
+            ]);
+
+            final result = await service.verify(
+              _solanaUri(type, recipient, encrypted),
+            );
+
+            expect(result.status, equals(VerifyStatus.match));
+            expect(client.getPaymentsCalls.single.address, equals(encrypted));
+            expect(result.matchedDestinations, hasLength(1));
+            expect(result.matchedDestinations.single.type, equals(type));
+            expect(result.matchedDestinations.single.value, equals(recipient));
+          },
+        );
+
+        test(
+          '${type.jsonValue} with a swapped recipient is tampered',
+          () async {
+            final swapped = type == DestinationType.usdtSolana
+                ? _solanaUsdcRecipient
+                : _solanaUsdtRecipient;
+            setupRecipient(encrypted, recipient);
+            client.setupGetPayments(encrypted, [
+              _encryptedPayment(encrypted, type),
+            ]);
+
+            final result = await service.verify(
+              _solanaUri(type, swapped, encrypted),
+            );
+
+            expect(result.status, equals(VerifyStatus.tampered));
+            expect(result.matchedDestinations, isEmpty);
+            expect(result.verifyUrl, isNot(contains('#k-')));
+          },
+        );
+
+        test(
+          '${type.jsonValue} without branta params is unknown without a GET',
+          () async {
+            final result = await service.verify(
+              'solana:$recipient?spl-token=${rail.mint}&amount=1',
+            );
+
+            expect(result.status, equals(VerifyStatus.unknown));
+            expect(client.getPaymentsCalls, isEmpty);
+          },
+        );
+      }
+
+      test('amount is not part of the match', () async {
+        for (final amount in ['1', '0.000001', '999999999999']) {
+          setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
+          client.setupGetPayments(_encryptedSolanaUsdt, [
+            _encryptedPayment(_encryptedSolanaUsdt, DestinationType.usdtSolana),
+          ]);
+
+          final result = await service.verify(
+            _solanaUri(
+              DestinationType.usdtSolana,
+              _solanaUsdtRecipient,
+              _encryptedSolanaUsdt,
+              amount: amount,
+            ),
+          );
+
+          expect(result.status, equals(VerifyStatus.match), reason: amount);
+        }
+      });
+
+      test('a recipient differing only by case is tampered', () async {
+        setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
+        client.setupGetPayments(_encryptedSolanaUsdt, [
+          _encryptedPayment(_encryptedSolanaUsdt, DestinationType.usdtSolana),
+        ]);
+
+        final result = await service.verify(
+          _solanaUri(
+            DestinationType.usdtSolana,
+            'd${_solanaUsdtRecipient.substring(1)}',
+            _encryptedSolanaUsdt,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+      });
+
+      test(
+        'a recipient starting with bc1 is matched exactly, not case-folded',
+        () async {
+          Payment payment() => _encryptedPayment(
+            _encryptedSolanaUsdt,
+            DestinationType.usdtSolana,
+          );
+          setupRecipient(_encryptedSolanaUsdt, _bech32LookingSolanaRecipient);
+
+          client.setupGetPayments(_encryptedSolanaUsdt, [payment()]);
+          final match = await service.verify(
+            _solanaUri(
+              DestinationType.usdtSolana,
+              _bech32LookingSolanaRecipient,
+              _encryptedSolanaUsdt,
+            ),
+          );
+          expect(match.status, equals(VerifyStatus.match));
+          expect(
+            match.matchedDestinations.single.value,
+            equals(_bech32LookingSolanaRecipient),
+          );
+
+          client.setupGetPayments(_encryptedSolanaUsdt, [payment()]);
+          final tampered = await service.verify(
+            _solanaUri(
+              DestinationType.usdtSolana,
+              _bech32LookingSolanaRecipient.replaceFirst('Q', 'q'),
+              _encryptedSolanaUsdt,
+            ),
+          );
+          expect(tampered.status, equals(VerifyStatus.tampered));
+        },
+      );
+
+      test(
+        'a USDC scan against a USDT-only payment is unknown and leaves it encrypted',
+        () async {
+          setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
+          final payment = _encryptedPayment(
+            _encryptedSolanaUsdt,
+            DestinationType.usdtSolana,
+          );
+          client.setupGetPayments(_encryptedSolanaUsdt, [payment]);
+
+          final result = await service.verify(
+            _solanaUri(
+              DestinationType.usdcSolana,
+              _solanaUsdtRecipient,
+              _encryptedSolanaUsdt,
+            ),
+          );
+
+          expect(result.status, equals(VerifyStatus.unknown));
+          expect(result.matchedDestinations, isEmpty);
+          expect(payment.destinations.single.isEncrypted, isTrue);
+          expect(
+            payment.destinations.single.value,
+            equals(_encryptedSolanaUsdt),
+          );
+          expect(aes.decryptCalls, isEmpty);
+        },
+      );
+
+      test('a dual-token payment binds only the scanned token', () async {
+        Payment dualToken() => PaymentBuilder()
+            .addDestination(
+              _encryptedSolanaUsdt,
+              type: DestinationType.usdtSolana,
+            )
+            .addDestination(
+              _encryptedSolanaUsdc,
+              type: DestinationType.usdcSolana,
+            )
+            .build();
+        setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
+        setupRecipient(_encryptedSolanaUsdc, _solanaUsdcRecipient);
+
+        // Each scan sends its own rail's ciphertext as branta_id. Only the token named in the URI binds.
+        client.setupGetPayments(_encryptedSolanaUsdt, [dualToken()]);
+        client.setupGetPayments(_encryptedSolanaUsdc, [dualToken()]);
+        final usdcScan = await service.verify(
+          _solanaUri(
+            DestinationType.usdcSolana,
+            _solanaUsdcRecipient,
+            _encryptedSolanaUsdc,
+          ),
+        );
+        expect(usdcScan.status, equals(VerifyStatus.match));
+        expect(usdcScan.matchedDestinations, hasLength(1));
+        expect(
+          usdcScan.matchedDestinations.single.type,
+          equals(DestinationType.usdcSolana),
+        );
+        expect(usdcScan.payments.single.destinations[0].isEncrypted, isTrue);
+        expect(
+          usdcScan.payments.single.destinations[0].value,
+          equals(_encryptedSolanaUsdt),
+        );
+        expect(usdcScan.payments.single.destinations[1].isEncrypted, isFalse);
+
+        final usdtScan = await service.verify(
+          _solanaUri(
+            DestinationType.usdtSolana,
+            _solanaUsdtRecipient,
+            _encryptedSolanaUsdt,
+          ),
+        );
+        expect(usdtScan.status, equals(VerifyStatus.match));
+        expect(usdtScan.matchedDestinations, hasLength(1));
+        expect(
+          usdtScan.matchedDestinations.single.type,
+          equals(DestinationType.usdtSolana),
+        );
+        expect(usdtScan.payments.single.destinations[0].isEncrypted, isFalse);
+        expect(usdtScan.payments.single.destinations[1].isEncrypted, isTrue);
+      });
+
+      test('a Solana scan leaves a sibling bitcoin rail encrypted', () async {
+        client.setupGetPayments(_encryptedSolanaUsdt, [
+          PaymentBuilder()
+              .addDestination(
+                _encryptedBitcoinAddress,
+                type: DestinationType.bitcoinAddress,
+              )
+              .addDestination(
+                _encryptedSolanaUsdt,
+                type: DestinationType.usdtSolana,
+              )
+              .build(),
+        ]);
+        setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
+
+        final result = await service.verify(
+          _solanaUri(
+            DestinationType.usdtSolana,
+            _solanaUsdtRecipient,
+            _encryptedSolanaUsdt,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+        expect(result.payments.single.destinations[0].isEncrypted, isTrue);
+        expect(result.matchedDestinations, hasLength(1));
+      });
+
+      test('scheme and keys are case-insensitive', () async {
+        setupRecipient(_encryptedSolanaUsdt, _solanaUsdtRecipient);
+        client.setupGetPayments(_encryptedSolanaUsdt, [
+          _encryptedPayment(_encryptedSolanaUsdt, DestinationType.usdtSolana),
+        ]);
+
+        final result = await service.verify(
+          'SOLANA:$_solanaUsdtRecipient?SPL-TOKEN=$_usdtMint&Branta_Id=${Uri.encodeComponent(_encryptedSolanaUsdt)}&BRANTA_SECRET=$_secret',
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+      });
+
+      for (final entry in <String, String>{
+        'no spl-token (native SOL)':
+            'solana:$_solanaUsdtRecipient?amount=1&branta_id=abc&branta_secret=$_secret',
+        'unlisted mint':
+            'solana:$_solanaUsdtRecipient?spl-token=$_solanaUsdtRecipient&branta_id=abc&branta_secret=$_secret',
+        'lowercased mint':
+            'solana:$_solanaUsdtRecipient?spl-token=${_usdtMint.toLowerCase()}&branta_id=abc&branta_secret=$_secret',
+        'uppercased mint':
+            'solana:$_solanaUsdtRecipient?spl-token=${_usdtMint.toUpperCase()}&branta_id=abc&branta_secret=$_secret',
+        'transaction request URL':
+            'solana:https://example.com/pay?spl-token=$_usdtMint&branta_id=abc&branta_secret=$_secret',
+        'recipient is not base58':
+            'solana:not-a-solana-address?spl-token=$_usdtMint&branta_id=abc&branta_secret=$_secret',
+        'slash before the recipient':
+            'solana:/$_solanaUsdtRecipient?spl-token=$_usdtMint&branta_id=abc&branta_secret=$_secret',
+        'double slash before the recipient':
+            'solana://$_solanaUsdtRecipient?spl-token=$_usdtMint&branta_id=abc&branta_secret=$_secret',
+        'percent-encoded recipient':
+            'solana:%44cMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL?spl-token=$_usdtMint&branta_id=abc&branta_secret=$_secret',
+        'no branta params':
+            'solana:$_solanaUsdtRecipient?spl-token=$_usdtMint&amount=1',
+        'no query': 'solana:$_solanaUsdtRecipient',
+      }.entries) {
+        test('Solana Pay ${entry.key} is unknown without a GET', () async {
+          final result = await service.verify(entry.value);
+
+          expect(result.status, equals(VerifyStatus.unknown));
+          expect(client.getPaymentsCalls, isEmpty);
+        });
+      }
+    });
+
     for (final text in [
       'ethereum://[bad/transfer',
+      'solana://[bad/transfer',
       'bitcoin://[bad',
       'ethereum:0xc2132d05d31c914a87c6611c10748aeb04b58e8f@${'9' * 5000}/transfer?address=$_deposit',
     ]) {
@@ -1576,6 +2073,9 @@ void main() {
         _usdtTronAddress,
         _usdtTonAddress,
         _usdcSolanaAddress,
+        _solanaUsdtRecipient,
+        _solanaUsdcRecipient,
+        _bech32LookingSolanaRecipient,
       ]) {
         expect(
           (await service.verify(address)).status,

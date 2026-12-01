@@ -4,7 +4,7 @@ import '../helpers/branta_extensions.dart';
 class QrDestination {
   final String value;
 
-  /// Rail this value belongs to. Set for bitcoin and ERC-681 transfers.
+  /// Rail this value belongs to. Set for bitcoin, ERC-681, and Solana Pay transfers.
   final DestinationType? type;
 
   /// True when this instruction is a secret-key address rail for verify.
@@ -125,6 +125,26 @@ String _erc681UriPath(String text) {
   return (type: type, address: address);
 }
 
+final RegExp _solanaAddress = RegExp(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$');
+
+/// Solana Pay transfer. The `spl-token` mint selects one destination type, and a
+/// missing or unlisted mint is not bound. The recipient is the base58 text between
+/// `solana:` and the first `?` or `#`, case-sensitive and taken raw. A URL there is a
+/// transaction request, and `solana:/<addr>` is not the documented shape.
+({DestinationType type, String address})? _parseSolanaPay(String text) {
+  var address = text.substring(text.indexOf(':') + 1);
+  for (final delimiter in ['?', '#']) {
+    final cut = address.indexOf(delimiter);
+    if (cut != -1) address = address.substring(0, cut);
+  }
+  if (!_solanaAddress.hasMatch(address)) return null;
+  final mint = parseQueryString(_queryFromText(text))['spl-token'];
+  if (mint == null) return null;
+  final type = solanaTokenType(mint);
+  if (type == null) return null;
+  return (type: type, address: address);
+}
+
 class QRParser {
   final List<QrDestination> destinations = [];
   String? onChainEncryptionText;
@@ -132,6 +152,7 @@ class QRParser {
 
   /// Destination types this scan may decrypt.
   /// ERC-681 sets one type from the chain id and token contract.
+  /// Solana Pay sets one type from the `spl-token` mint.
   /// Bitcoin sets `bitcoin_address`.
   List<DestinationType>? expectedSecretKeyTypes;
 
@@ -148,8 +169,10 @@ class QRParser {
     }
 
     final scheme = uri.scheme.toLowerCase();
-    if (scheme == 'ethereum') {
-      final transfer = _parseErc681(text);
+    if (scheme == 'ethereum' || scheme == 'solana') {
+      final transfer = scheme == 'ethereum'
+          ? _parseErc681(text)
+          : _parseSolanaPay(text);
       if (transfer == null) {
         destinations.add(QrDestination(text, null));
         return;
