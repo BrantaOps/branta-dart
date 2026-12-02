@@ -201,6 +201,8 @@ const String _usdcBscAddress = '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d';
 const String _encryptedUsdcBscAddress = 'encrypted-usdc-bsc-address';
 const String _usdtTronAddress = 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb';
 const String _encryptedUsdtTronAddress = 'encrypted-usdt-tron-address';
+const String _tronUsdtContract = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+const String _swappedTronAddress = 'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV';
 const String _usdtTonAddress =
     'EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by';
 const String _encryptedUsdtTonAddress = 'encrypted-usdt-ton-address';
@@ -247,6 +249,21 @@ String _solanaUri(
 }) {
   final rail = _solanaRailFor(type);
   return 'solana:$recipient?spl-token=${rail.mint}&amount=$amount&branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
+}
+
+TronTokenRail _tronRailFor(DestinationType type) =>
+    tronTokenRails.firstWhere((rail) => rail.type == type);
+
+/// `tron:` transfer URI for one Tron rail, with the Branta params.
+String _tronUri(
+  DestinationType type,
+  String recipient,
+  String encrypted, {
+  String secret = _secret,
+  String extra = '',
+}) {
+  final rail = _tronRailFor(type);
+  return 'tron:$recipient?token=${rail.contract}$extra&branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 }
 
 /// One mixed-case deposit per rail, so a payment holding two rails never shares an address
@@ -918,6 +935,89 @@ void main() {
       });
     }
 
+    for (final rail in tronTokenRails) {
+      test('tron: binds the recipient and one type: ${rail.type.jsonValue}', () {
+        final parser = QRParser(
+          'tron:$_usdtTronAddress?token=${rail.contract}&amount=50.0&branta_id=abc%2Bdef%3D&branta_secret=sec',
+        );
+        expect(parser.destination, equals(_usdtTronAddress));
+        expect(parser.destinationType, equals(rail.type));
+        expect(parser.destinations, hasLength(1));
+        expect(parser.destinations.single.secretKey, isTrue);
+        expect(parser.expectedSecretKeyTypes, equals([rail.type]));
+        expect(parser.onChainEncryptionText, equals('abc+def='));
+        expect(parser.onChainEncryptionSecret, equals('sec'));
+        expect(parser.hasUnverifiableInstruction, isFalse);
+      });
+    }
+
+    test('tron: keeps the recipient case, and the first repeated key wins', () {
+      final parser = QRParser(
+        'TRON:$_usdtTronAddress?TOKEN=$_tronUsdtContract&token=$_usdtTronAddress&branta_id=a&branta_id=b&branta_secret=s#token=$_usdtTronAddress',
+      );
+      expect(parser.destination, equals(_usdtTronAddress));
+      expect(parser.destinationType, equals(DestinationType.usdtTron));
+      expect(parser.onChainEncryptionText, equals('a'));
+    });
+
+    test('tron: params in the fragment are not read', () {
+      final parser = QRParser(
+        'tron:$_usdtTronAddress?token=$_tronUsdtContract#&branta_id=abc&branta_secret=1234',
+      );
+      expect(parser.destination, equals(_usdtTronAddress));
+      expect(parser.onChainEncryptionText, isNull);
+      expect(parser.onChainEncryptionSecret, isNull);
+    });
+
+    for (final entry in <String, String>{
+      'no token (native TRX)':
+          'tron:$_usdtTronAddress?amount=50.0&branta_id=abc&branta_secret=1234',
+      'no query at all': 'tron:$_usdtTronAddress',
+      'empty token':
+          'tron:$_usdtTronAddress?token=&branta_id=abc&branta_secret=1234',
+      'token equal to the recipient':
+          'tron:$_usdtTronAddress?token=$_usdtTronAddress&branta_id=abc&branta_secret=1234',
+      'lowercased contract':
+          'tron:$_usdtTronAddress?token=${_tronUsdtContract.toLowerCase()}&branta_id=abc&branta_secret=1234',
+      'uppercased contract':
+          'tron:$_usdtTronAddress?token=${_tronUsdtContract.toUpperCase()}&branta_id=abc&branta_secret=1234',
+      'URL recipient':
+          'tron:https://example.com/pay?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'short recipient':
+          'tron:short?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'empty recipient':
+          'tron:?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'recipient missing its first character':
+          'tron:${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'recipient starting with B':
+          'tron:B${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'recipient starting with lowercase t':
+          'tron:t${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'recipient too long':
+          'tron:${_usdtTronAddress}1?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'recipient with 0':
+          'tron:${_usdtTronAddress.substring(0, 33)}0?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'slash before the recipient':
+          'tron:/$_usdtTronAddress?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'double slash before the recipient':
+          'tron://$_usdtTronAddress?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'slash after the recipient':
+          'tron:$_usdtTronAddress/?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+      'percent-encoded recipient':
+          'tron:%54${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=1234',
+    }.entries) {
+      test('tron: does not bind: ${entry.key}', () {
+        final parser = QRParser(entry.value);
+        expect(parser.destination, equals(entry.value));
+        expect(parser.destinationType, isNull);
+        expect(parser.expectedSecretKeyTypes, isNull);
+        expect(parser.onChainEncryptionText, isNull);
+        expect(parser.onChainEncryptionSecret, isNull);
+        expect(parser.destinations.single.secretKey, isFalse);
+        expect(parser.hasUnverifiableInstruction, isFalse);
+      });
+    }
+
     test('bitcoin URI expects the bitcoin secret-key type', () {
       final parser = QRParser(
         'bitcoin:$_bitcoinAddress?branta_id=a&branta_secret=b',
@@ -1005,7 +1105,32 @@ void main() {
       expect(isSolanaType(null), isFalse);
     });
 
-    test('isSecretKeyAddressType covers bitcoin, EVM and Solana rails, and post-only types', () {
+    test('tronTokenRails select one type per contract', () {
+      expect(tronTokenRails, hasLength(1));
+      expect(tronTokenRails.single.type, equals(DestinationType.usdtTron));
+      expect(
+        tronTokenType(_tronUsdtContract),
+        equals(DestinationType.usdtTron),
+      );
+    });
+
+    test('tronTokenType is case-sensitive and misses unlisted contracts', () {
+      expect(tronTokenType(_tronUsdtContract.toLowerCase()), isNull);
+      expect(tronTokenType(_tronUsdtContract.toUpperCase()), isNull);
+      expect(tronTokenType(_usdtTronAddress), isNull);
+      expect(tronTokenType(''), isNull);
+    });
+
+    test('isTronType covers only usdt_tron', () {
+      expect(isTronType(DestinationType.usdtTron), isTrue);
+      expect(isTronType(DestinationType.usdtSolana), isFalse);
+      expect(isTronType(DestinationType.usdtTon), isFalse);
+      expect(isTronType(DestinationType.usdtPolygon), isFalse);
+      expect(isTronType(DestinationType.bitcoinAddress), isFalse);
+      expect(isTronType(null), isFalse);
+    });
+
+    test('isSecretKeyAddressType covers bitcoin, EVM, Solana and Tron rails, and the post-only type', () {
       expect(isSecretKeyAddressType(DestinationType.bitcoinAddress), isTrue);
       for (final rail in evmTokenRails) {
         expect(
@@ -1021,13 +1146,15 @@ void main() {
           reason: rail.type.jsonValue,
         );
       }
-      // Tron and TON still encrypt on addPayment. They have no verify URI.
-      for (final type in [
-        DestinationType.usdtTron,
-        DestinationType.usdtTon,
-      ]) {
-        expect(isSecretKeyAddressType(type), isTrue, reason: type.jsonValue);
+      for (final rail in tronTokenRails) {
+        expect(
+          isSecretKeyAddressType(rail.type),
+          isTrue,
+          reason: rail.type.jsonValue,
+        );
       }
+      // TON still encrypts on addPayment. It has no verify URI.
+      expect(isSecretKeyAddressType(DestinationType.usdtTon), isTrue);
       expect(isSecretKeyAddressType(DestinationType.bolt11), isFalse);
       expect(isSecretKeyAddressType(DestinationType.arkAddress), isFalse);
       expect(isSecretKeyAddressType(DestinationType.silentPayment), isFalse);
@@ -2032,6 +2159,177 @@ void main() {
           expect(client.getPaymentsCalls, isEmpty);
         });
       }
+    });
+
+    group('tron: transfer', () {
+      void setupTron() => client.setupGetPayments(_encryptedUsdtTronAddress, [
+        _encryptedPayment(_encryptedUsdtTronAddress, DestinationType.usdtTron),
+      ]);
+
+      test('usdt_tron matches and returns the scanned type', () async {
+        setupTron();
+
+        final result = await service.verify(
+          _tronUri(
+            DestinationType.usdtTron,
+            _usdtTronAddress,
+            _encryptedUsdtTronAddress,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+        expect(
+          client.getPaymentsCalls.single.address,
+          equals(_encryptedUsdtTronAddress),
+        );
+        expect(result.matchedDestinations, hasLength(1));
+        expect(
+          result.matchedDestinations.single.type,
+          equals(DestinationType.usdtTron),
+        );
+        expect(
+          result.matchedDestinations.single.value,
+          equals(_usdtTronAddress),
+        );
+      });
+
+      for (final amount in ['', '&amount=1', '&amount=999999']) {
+        test('amount is not part of the match: "$amount"', () async {
+          setupTron();
+
+          final result = await service.verify(
+            _tronUri(
+              DestinationType.usdtTron,
+              _usdtTronAddress,
+              _encryptedUsdtTronAddress,
+              extra: amount,
+            ),
+          );
+
+          expect(result.status, equals(VerifyStatus.match));
+        });
+      }
+
+      test('a swapped recipient is tampered', () async {
+        setupTron();
+
+        final result = await service.verify(
+          _tronUri(
+            DestinationType.usdtTron,
+            _swappedTronAddress,
+            _encryptedUsdtTronAddress,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+        expect(result.verifyUrl, isNot(contains('#k-')));
+      });
+
+      test('a recipient differing only by case is tampered', () async {
+        setupTron();
+
+        final result = await service.verify(
+          _tronUri(
+            DestinationType.usdtTron,
+            _usdtTronAddress.replaceFirst('y', 'Y'),
+            _encryptedUsdtTronAddress,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+      });
+
+      test('scheme and keys are case-insensitive', () async {
+        setupTron();
+
+        final result = await service.verify(
+          'TRON:$_usdtTronAddress?TOKEN=$_tronUsdtContract&Branta_Id=${Uri.encodeComponent(_encryptedUsdtTronAddress)}&BRANTA_SECRET=$_secret',
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+      });
+
+      test('a Tron scan leaves a sibling bitcoin rail encrypted', () async {
+        client.setupGetPayments(_encryptedUsdtTronAddress, [
+          PaymentBuilder()
+              .addDestination(
+                _encryptedBitcoinAddress,
+                type: DestinationType.bitcoinAddress,
+              )
+              .addDestination(
+                _encryptedUsdtTronAddress,
+                type: DestinationType.usdtTron,
+              )
+              .build(),
+        ]);
+
+        final result = await service.verify(
+          _tronUri(
+            DestinationType.usdtTron,
+            _usdtTronAddress,
+            _encryptedUsdtTronAddress,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+        expect(result.payments.single.destinations[0].isEncrypted, isTrue);
+        expect(result.payments.single.destinations[1].isEncrypted, isFalse);
+        expect(result.matchedDestinations, hasLength(1));
+        expect(
+          result.matchedDestinations.single.type,
+          equals(DestinationType.usdtTron),
+        );
+      });
+
+      for (final entry in <String, String>{
+        'no token (native TRX)':
+            'tron:$_usdtTronAddress?amount=1&branta_id=abc&branta_secret=$_secret',
+        'unlisted contract':
+            'tron:$_usdtTronAddress?token=$_usdtTronAddress&branta_id=abc&branta_secret=$_secret',
+        'lowercased contract':
+            'tron:$_usdtTronAddress?token=${_tronUsdtContract.toLowerCase()}&branta_id=abc&branta_secret=$_secret',
+        'URL recipient':
+            'tron:https://example.com/pay?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'short recipient':
+            'tron:short?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'EVM recipient':
+            'tron:0x1111111111111111111111111111111111111111?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'recipient missing its first character':
+            'tron:${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'recipient starting with B':
+            'tron:B${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'slash before the recipient':
+            'tron:/$_usdtTronAddress?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'double slash before the recipient':
+            'tron://$_usdtTronAddress?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'slash after the recipient':
+            'tron:$_usdtTronAddress/?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'percent-encoded recipient':
+            'tron:%54${_usdtTronAddress.substring(1)}?token=$_tronUsdtContract&branta_id=abc&branta_secret=$_secret',
+        'no branta params':
+            'tron:$_usdtTronAddress?token=$_tronUsdtContract&amount=1',
+        'no query': 'tron:$_usdtTronAddress',
+      }.entries) {
+        test('tron: ${entry.key} is unknown without a GET', () async {
+          setupTron();
+
+          final result = await service.verify(entry.value);
+
+          expect(result.status, equals(VerifyStatus.unknown));
+          expect(client.getPaymentsCalls, isEmpty);
+        });
+      }
+
+      test('a bare Tron address is unknown without a GET', () async {
+        setupTron();
+
+        final result = await service.verify(_usdtTronAddress);
+
+        expect(result.status, equals(VerifyStatus.unknown));
+        expect(client.getPaymentsCalls, isEmpty);
+      });
     });
 
     for (final text in [

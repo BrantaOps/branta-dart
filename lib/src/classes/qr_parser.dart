@@ -4,7 +4,7 @@ import '../helpers/branta_extensions.dart';
 class QrDestination {
   final String value;
 
-  /// Rail this value belongs to. Set for bitcoin, ERC-681, and Solana Pay transfers.
+  /// Rail this value belongs to. Set for bitcoin, ERC-681, Solana Pay, and `tron:` transfers.
   final DestinationType? type;
 
   /// True when this instruction is a secret-key address rail for verify.
@@ -145,6 +145,26 @@ final RegExp _solanaAddress = RegExp(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$');
   return (type: type, address: address);
 }
 
+final RegExp _tronAddress = RegExp(r'^T[1-9A-HJ-NP-Za-km-z]{33}$');
+
+/// Tron transfer. The `token` contract selects one destination type, and a missing or
+/// unlisted contract is not bound. A missing `token` is a native TRX request. The
+/// recipient is the base58 text between `tron:` and the first `?` or `#`,
+/// case-sensitive and taken raw, so `tron:/<addr>` is not the documented shape.
+({DestinationType type, String address})? _parseTron(String text) {
+  var address = text.substring(text.indexOf(':') + 1);
+  for (final delimiter in ['?', '#']) {
+    final cut = address.indexOf(delimiter);
+    if (cut != -1) address = address.substring(0, cut);
+  }
+  if (!_tronAddress.hasMatch(address)) return null;
+  final contract = parseQueryString(_queryFromText(text))['token'];
+  if (contract == null) return null;
+  final type = tronTokenType(contract);
+  if (type == null) return null;
+  return (type: type, address: address);
+}
+
 class QRParser {
   final List<QrDestination> destinations = [];
   String? onChainEncryptionText;
@@ -153,6 +173,7 @@ class QRParser {
   /// Destination types this scan may decrypt.
   /// ERC-681 sets one type from the chain id and token contract.
   /// Solana Pay sets one type from the `spl-token` mint.
+  /// `tron:` sets one type from the `token` contract.
   /// Bitcoin sets `bitcoin_address`.
   List<DestinationType>? expectedSecretKeyTypes;
 
@@ -169,10 +190,12 @@ class QRParser {
     }
 
     final scheme = uri.scheme.toLowerCase();
-    if (scheme == 'ethereum' || scheme == 'solana') {
+    if (scheme == 'ethereum' || scheme == 'solana' || scheme == 'tron') {
       final transfer = scheme == 'ethereum'
           ? _parseErc681(text)
-          : _parseSolanaPay(text);
+          : scheme == 'solana'
+          ? _parseSolanaPay(text)
+          : _parseTron(text);
       if (transfer == null) {
         destinations.add(QrDestination(text, null));
         return;
