@@ -62,7 +62,7 @@ final result = await service.addPayment(payment);
 // Link the sender to result.verifyUrl.
 ```
 
-`addPayment` accepts the types on [Destination types](https://developer.branta.pro/destination-types). Pass the type for stablecoins. A bare address is not auto-detected. `usdtTron` and `usdtTon` also encrypt and post, but no URI verifies them.
+`addPayment` accepts the types on [Destination types](https://developer.branta.pro/destination-types). Pass the type for stablecoins. A bare address is not auto-detected. `usdtTon` also encrypts and posts, but no URI verifies it.
 
 ### Brand
 

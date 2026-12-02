@@ -67,10 +67,16 @@ SolanaTokenRail _solanaRailFor(DestinationType type) =>
 bool _isSolana(DestinationType type) =>
     solanaTokenRails.any((rail) => rail.type == type);
 
+TronTokenRail _tronRailFor(DestinationType type) =>
+    tronTokenRails.firstWhere((rail) => rail.type == type);
+
+bool _isTron(DestinationType type) =>
+    tronTokenRails.any((rail) => rail.type == type);
+
 String _brantaQuery(String encrypted, String secret) =>
     'branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 
-/// bitcoin: URI for bitcoin, Solana Pay URI for the Solana rails, ERC-681 transfer URI for every EVM rail.
+/// bitcoin: URI for bitcoin, Solana Pay URI for the Solana rails, `tron:` URI for the Tron rail, ERC-681 transfer URI for every EVM rail.
 String _secretKeyUri(
   DestinationType type,
   String recipient,
@@ -84,6 +90,9 @@ String _secretKeyUri(
     final rail = _solanaRailFor(type);
     return 'solana:$recipient?spl-token=${rail.mint}&amount=1&${_brantaQuery(encrypted, secret)}';
   }
+  if (_isTron(type)) {
+    return 'tron:$recipient?token=${_tronRailFor(type).contract}&${_brantaQuery(encrypted, secret)}';
+  }
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$recipient&uint256=1000000&${_brantaQuery(encrypted, secret)}';
 }
@@ -92,6 +101,9 @@ String _uriWithoutBranta(DestinationType type, String recipient) {
   if (type == DestinationType.bitcoinAddress) return 'bitcoin:$recipient';
   if (_isSolana(type)) {
     return 'solana:$recipient?spl-token=${_solanaRailFor(type).mint}&amount=1';
+  }
+  if (_isTron(type)) {
+    return 'tron:$recipient?token=${_tronRailFor(type).contract}';
   }
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$recipient&uint256=1000000';
@@ -173,14 +185,14 @@ const _secretKeyRails = <_SecretKeyRail>[
     address: 'DcMXDhhFJnoutz8oisA9XKUZRAarDVDqtpGjAcjxcQYL',
     swapped: 'H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA',
   ),
+  _SecretKeyRail(
+    type: DestinationType.usdtTron,
+    address: 'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV',
+    swapped: 'TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E',
+  ),
 ];
 
 const _postOnlyRails = <_PostOnlyRail>[
-  _PostOnlyRail(
-    type: DestinationType.usdtTron,
-    scheme: 'tron',
-    address: 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb',
-  ),
   _PostOnlyRail(
     type: DestinationType.usdtTon,
     scheme: 'ton',
