@@ -23,23 +23,18 @@ final result = await service.verify(input); // scanned QR or pasted text
 
 switch (result.status) {
   case VerifyStatus.match:
-    // Show the card for result.payments.first. Link it to result.verifyUrl.
-    // What to send is result.matchedDestinations — each has type + plaintext value.
-    // Pay from matchedDestinations, not from the raw QR.
+    // verified: result.payments, result.matchedDestinations, result.verifyUrl
     break;
   case VerifyStatus.unknown:
-    // Not in Branta — show nothing.
     break;
   case VerifyStatus.tampered:
-    // Destination was altered. Warn. Do not show a verified card.
     break;
   case VerifyStatus.incomplete:
-    // Branta could not complete the check. Tell the user. Do not block send.
     break;
 }
 ```
 
-Rules for each status: [Status rules](https://developer.branta.pro/setup/send/status-rules). Supported types: [Destination types](https://developer.branta.pro/destination-types).
+What to show for each status: [Send](https://developer.branta.pro/setup/send). What produces each status: [Status rules](https://developer.branta.pro/setup/send/status-rules).
 
 ## Receive
 
@@ -62,7 +57,7 @@ final result = await service.addPayment(payment);
 // Link the sender to result.verifyUrl.
 ```
 
-`addPayment` accepts the types on [Destination types](https://developer.branta.pro/destination-types). Pass the type for stablecoins. A bare address is not auto-detected. `usdtTon` also encrypts and posts, but no URI verifies it.
+`addPayment` accepts the types on [Destination types](https://developer.branta.pro/destination-types).
 
 ### Brand
 
@@ -79,11 +74,9 @@ final payment = PaymentBuilder()
     .build();
 ```
 
-`setChildPlatform` and `Payment.childPlatform` are the deprecated old names. They still work: `setChildPlatform` calls `setBrand`, and a Payment with only `childPlatform` set is sent as `brand`.
-
 ### HMAC signing
 
-If Branta enabled Require HMAC on your platform, create a Secret in Guardrail and pass it as `hmacSecret`. The service signs each `addPayment`. Keep it server-side. See [HMAC signing](https://developer.branta.pro/setup/receive/hmac-signing).
+Create a Secret in Guardrail and pass it as `hmacSecret`. The service signs each `addPayment`. Keep it server-side. See [HMAC signing](https://developer.branta.pro/setup/receive/hmac-signing).
 
 ```dart
 final service = BrantaService(
