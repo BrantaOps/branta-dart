@@ -98,6 +98,40 @@ void main() {
         equals(VerifyStatus.unknown),
       );
     });
+
+    // Tron examples from the docs. They expire 2027-12-02 and need regenerating then.
+    const tronUsdt =
+        'tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=fM8foOG94'
+        'i%2BbBwS04LKo8S3RNXK%2FeHDQ6D5ynVumLn1Xg6%2FJF6h2Mv%2F4H7CKYG1w%2FkqPE7VCuRIG%2B3q35rg%3D&branta_sec'
+        'ret=8a1e8a6c-8103-41ca-b70f-bcb241212bc1';
+    const tronTampered =
+        'tron:TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=fM8foOG94'
+        'i%2BbBwS04LKo8S3RNXK%2FeHDQ6D5ynVumLn1Xg6%2FJF6h2Mv%2F4H7CKYG1w%2FkqPE7VCuRIG%2B3q35rg%3D&branta_sec'
+        'ret=8a1e8a6c-8103-41ca-b70f-bcb241212bc1';
+    const bareTron = 'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV';
+
+    test('Tron USDT returns a match bound to usdt_tron', () async {
+      final result = await service.verify(tronUsdt);
+      expect(result.status, equals(VerifyStatus.match));
+      expect(
+        result.matchedDestinations.map((d) => d.type?.jsonValue),
+        equals(['usdt_tron']),
+      );
+    });
+
+    test('Tron USDT with a swapped recipient returns tampered', () async {
+      final result = await service.verify(tronTampered);
+      expect(result.status, equals(VerifyStatus.tampered));
+      expect(result.payments, isEmpty);
+      expect(result.verifyUrl, isNot(contains('#k-')));
+    });
+
+    test('a bare Tron address returns unknown', () async {
+      expect(
+        (await service.verify(bareTron)).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
   }, skip: skipLive);
 
   group('Staging', () {
@@ -319,6 +353,60 @@ void main() {
         (await service.verify(
           'H7yyW3Sf7DMRwpovc3DaAsJrkrZ7qxthwdxi45V1EgvA',
         )).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
+
+    // Tron examples from the docs. They expire 2027-12-02 and need regenerating then.
+    const tronUsdt =
+        'tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=wXFtIbtQ2'
+        'Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6XcqSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3'
+        'dd-05d3-42b4-ae2f-51d550b86272';
+    const tronTampered =
+        'tron:TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&branta_id=wXFtIbtQ2'
+        'Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6XcqSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3'
+        'dd-05d3-42b4-ae2f-51d550b86272';
+    const bareTron = 'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV';
+
+    test('Tron USDT returns a match bound to usdt_tron', () async {
+      final result = await service.verify(tronUsdt);
+      expect(result.status, equals(VerifyStatus.match));
+      expect(
+        result.matchedDestinations.map((d) => d.type?.jsonValue),
+        equals(['usdt_tron']),
+      );
+    });
+
+    test('Tron USDT with a swapped recipient returns tampered', () async {
+      final result = await service.verify(tronTampered);
+      expect(result.status, equals(VerifyStatus.tampered));
+      expect(result.payments, isEmpty);
+      expect(result.verifyUrl, isNot(contains('#k-')));
+    });
+
+    test('a bare Tron address returns unknown', () async {
+      expect(
+        (await service.verify(bareTron)).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
+
+    const tronWithoutBranta =
+        'tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?token=TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+    const tronWithoutToken =
+        'tron:TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV?branta_id=wXFtIbtQ2Ld8ZMi4kJjdvju3HQboo%2FqvtYRHXobJPWtpb6Xc'
+        'qSftSezRaostYsNMvcv8U0Bw5MWMS4T9F1o%3D&branta_secret=d655f3dd-05d3-42b4-ae2f-51d550b86272';
+
+    test('Tron USDT without Branta params returns unknown', () async {
+      expect(
+        (await service.verify(tronWithoutBranta)).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
+
+    test('Tron without a token returns unknown', () async {
+      expect(
+        (await service.verify(tronWithoutToken)).status,
         equals(VerifyStatus.unknown),
       );
     });
