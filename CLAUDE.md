@@ -4,7 +4,7 @@ Dart SDK published as `branta` on pub.dev. Consumers (wallets, platforms, parent
 
 ## Behavior contract
 
-What `verify` returns and how ERC-681, Solana Pay, and `tron:` URIs are parsed: [Status rules](https://developer.branta.pro/setup/send/status-rules). Which rails encrypt with what key: [Encryption](https://developer.branta.pro/setup/receive/encryption). Send handling is on [Send](https://developer.branta.pro/setup/send), and the type list on [Destination types](https://developer.branta.pro/destination-types). Do not restate them here. Change the docs first, then the SDK.
+What `verify` returns and how ERC-681, Solana Pay, `tron:`, and `ton://transfer` URIs are parsed: [Status rules](https://developer.branta.pro/setup/send/status-rules). Which rails encrypt with what key: [Encryption](https://developer.branta.pro/setup/receive/encryption). Send handling is on [Send](https://developer.branta.pro/setup/send), and the type list on [Destination types](https://developer.branta.pro/destination-types). Do not restate them here. Change the docs first, then the SDK.
 
 Invariants that break silently. Check them before you change `verify` or `addPayment`:
 
@@ -21,7 +21,7 @@ Invariants that break silently. Check them before you change `verify` or `addPay
 - A logo-domain mismatch throws `BrantaPaymentException`.
 - `setBrand` is the method and `brand` is the wire field. `setChildPlatform` / `Payment.childPlatform` stay only as `@Deprecated` aliases: the setter delegates to `setBrand`, and the effective brand is `brand ?? childPlatform` (internal `effectiveBrand` helper, not exported). Parsing accepts `brand` or `child_platform` and mirrors the value into both fields. Never send `child_platform`.
 - `hmacSecret` signs `POST /v2/payments` for platforms with Require HMAC on. It is not deprecated.
-- `DestinationType` is only what `addPayment` accepts. It also includes `usdt_ton`. It can be posted but no URI verifies it, and it is not on the public Destination types page. There is no `usdc_ton`.
+- `DestinationType` is only what `addPayment` accepts. There is no `usdc_ton`. It waits on a named TON USDC jetton master.
 
 ## Commands
 
@@ -37,6 +37,6 @@ Release: bump `version` in `pubspec.yaml` and `brantaSdkVersion` in `lib/src/sdk
 
 ## Layout
 
-Public API is whatever `lib/branta.dart` exports: `BrantaService`, `PaymentBuilder`, `BrantaApiOptions`, `BrantaEnvironment`, `DestinationType`, `VerifyResult`, and the payment models. Export `DestinationType` only from the enum library — do not re-export `evmTokenRails`, `evmTokenType`, `solanaTokenRails`, `solanaTokenType`, `isSolanaType`, `tronTokenRails`, `tronTokenType`, `isTronType`, or `isSecretKeyAddressType`.
+Public API is whatever `lib/branta.dart` exports: `BrantaService`, `PaymentBuilder`, `BrantaApiOptions`, `BrantaEnvironment`, `DestinationType`, `VerifyResult`, and the payment models. Export `DestinationType` only from the enum library — do not re-export `evmTokenRails`, `evmTokenType`, `solanaTokenRails`, `solanaTokenType`, `isSolanaType`, `tronTokenRails`, `tronTokenType`, `isTronType`, `tonTokenRails`, `tonTokenType`, `isTonType`, or `isSecretKeyAddressType`.
 
 - `lib/src/services/branta_service.dart` orchestrates encrypt/decrypt around HTTP. `branta_client.dart` is the raw HTTP layer. Do not export it.

@@ -206,6 +206,9 @@ const String _swappedTronAddress = 'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV';
 const String _usdtTonAddress =
     'EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by';
 const String _encryptedUsdtTonAddress = 'encrypted-usdt-ton-address';
+const String _tonUsdtMaster = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
+const String _swappedTonAddress =
+    'UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K';
 const String _usdtSolanaAddress = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
 const String _encryptedUsdtSolanaAddress = 'encrypted-usdt-solana-address';
 const String _usdcSolanaAddress = '7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf';
@@ -264,6 +267,18 @@ String _tronUri(
 }) {
   final rail = _tronRailFor(type);
   return 'tron:$recipient?token=${rail.contract}$extra&branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
+}
+
+/// `ton://transfer` URI for the USDT jetton, with the Branta params. A null [master] omits `jetton`.
+String _tonUri(
+  String recipient,
+  String encrypted, {
+  String? master = _tonUsdtMaster,
+  String secret = _secret,
+  String extra = '',
+}) {
+  final jetton = master == null ? '' : 'jetton=$master&';
+  return 'ton://transfer/$recipient?$jetton${extra.isEmpty ? '' : '$extra&'}branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 }
 
 /// One mixed-case deposit per rail, so a payment holding two rails never shares an address
@@ -1018,6 +1033,147 @@ void main() {
       });
     }
 
+    for (final rail in tonTokenRails) {
+      test('ton://transfer binds the recipient and one type: ${rail.type.jsonValue}', () {
+        final parser = QRParser(
+          'ton://transfer/$_swappedTonAddress?jetton=${rail.master}&amount=5000&text=hello&branta_id=abc%2Bdef%3D&branta_secret=sec',
+        );
+        expect(parser.destination, equals(_swappedTonAddress));
+        expect(parser.destinationType, equals(rail.type));
+        expect(parser.destinations, hasLength(1));
+        expect(parser.destinations.single.secretKey, isTrue);
+        expect(parser.expectedSecretKeyTypes, equals([rail.type]));
+        expect(parser.onChainEncryptionText, equals('abc+def='));
+        expect(parser.onChainEncryptionSecret, equals('sec'));
+        expect(parser.hasUnverifiableInstruction, isFalse);
+      });
+    }
+
+    test('ton://transfer keeps the recipient case, and the first repeated key wins', () {
+      final parser = QRParser(
+        'TON://transfer/$_usdtTonAddress?JETTON=$_tonUsdtMaster&jetton=$_usdtTonAddress&branta_id=a&branta_id=b&branta_secret=s#jetton=$_usdtTonAddress',
+      );
+      expect(parser.destination, equals(_usdtTonAddress));
+      expect(parser.destinationType, equals(DestinationType.usdtTon));
+      expect(parser.onChainEncryptionText, equals('a'));
+    });
+
+    test('ton://transfer params in the fragment are not read', () {
+      final parser = QRParser(
+        'ton://transfer/$_usdtTonAddress?jetton=$_tonUsdtMaster#&branta_id=abc&branta_secret=1234',
+      );
+      expect(parser.destination, equals(_usdtTonAddress));
+      expect(parser.onChainEncryptionText, isNull);
+      expect(parser.onChainEncryptionSecret, isNull);
+    });
+
+    test('ton://transfer ignores text, bin and exp', () {
+      final parser = QRParser(
+        'ton://transfer/$_usdtTonAddress?jetton=$_tonUsdtMaster&text=hi&bin=te6cc&exp=1900000000&branta_id=a&branta_secret=s',
+      );
+      expect(parser.destination, equals(_usdtTonAddress));
+      expect(parser.destinations, hasLength(1));
+      expect(parser.hasUnverifiableInstruction, isFalse);
+    });
+
+    for (final entry in <String, String>{
+      'no jetton (native Toncoin)':
+          'ton://transfer/$_usdtTonAddress?amount=1&branta_id=abc&branta_secret=1234',
+      'no query at all': 'ton://transfer/$_usdtTonAddress',
+      'empty jetton':
+          'ton://transfer/$_usdtTonAddress?jetton=&branta_id=abc&branta_secret=1234',
+      'jetton equal to the recipient':
+          'ton://transfer/$_usdtTonAddress?jetton=$_usdtTonAddress&branta_id=abc&branta_secret=1234',
+      'lowercased master':
+          'ton://transfer/$_usdtTonAddress?jetton=${_tonUsdtMaster.toLowerCase()}&branta_id=abc&branta_secret=1234',
+      'recipient 47 characters':
+          'ton://transfer/${_usdtTonAddress.substring(1)}?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'recipient 49 characters':
+          'ton://transfer/${_usdtTonAddress}A?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'raw 0: recipient':
+          'ton://transfer/0:83dfd552e63729b472fcbcc8c45ebcc6691702558b68ec7527e1ba403a0f31a8?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'empty recipient':
+          'ton://transfer/?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'no recipient or slash':
+          'ton://transfer?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'slash after the recipient':
+          'ton://transfer/$_usdtTonAddress/?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'extra path segment':
+          'ton://transfer/$_usdtTonAddress/extra?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'double slash before the recipient':
+          'ton://transfer//$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'percent-encoded recipient':
+          'ton://transfer/%45${_usdtTonAddress.substring(1)}?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'wrong host':
+          'ton://send/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'uppercase host':
+          'ton://TRANSFER/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'userinfo in the host':
+          'ton://user@transfer/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'port on the host':
+          'ton://transfer:80/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'legacy ton: form':
+          'ton:$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'ton:transfer/ without slashes':
+          'ton:transfer/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+      'ton:// with the recipient as host':
+          'ton://$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234',
+    }.entries) {
+      test('ton://transfer does not bind: ${entry.key}', () {
+        final parser = QRParser(entry.value);
+        expect(parser.destination, equals(entry.value));
+        expect(parser.destinationType, isNull);
+        expect(parser.expectedSecretKeyTypes, isNull);
+        expect(parser.onChainEncryptionText, isNull);
+        expect(parser.onChainEncryptionSecret, isNull);
+        expect(parser.destinations.single.secretKey, isFalse);
+        expect(parser.hasUnverifiableInstruction, isFalse);
+      });
+    }
+
+    test(
+      'ton://transfer does not bind userinfo, port, host case or dot segments',
+      () {
+        const recipient = _swappedTonAddress;
+        const other = _usdtTonAddress;
+        const tail = 'jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234';
+
+        final control = QRParser('ton://transfer/$recipient?$tail');
+        expect(control.destination, equals(recipient));
+        expect(control.destinationType, equals(DestinationType.usdtTon));
+        expect(
+          control.expectedSecretKeyTypes,
+          equals([DestinationType.usdtTon]),
+        );
+        expect(control.onChainEncryptionText, equals('abc'));
+        expect(control.onChainEncryptionSecret, equals('1234'));
+
+        for (final entry in <String, String>{
+          'userinfo x@': 'ton://x@transfer/$recipient',
+          'userinfo of another address': 'ton://$other@transfer/$recipient',
+          'userinfo transfer@': 'ton://transfer@transfer/$recipient',
+          'port :80': 'ton://transfer:80/$recipient',
+          'empty port :': 'ton://transfer:/$recipient',
+          'uppercase host': 'ton://TRANSFER/$recipient',
+          '.. segment': 'ton://transfer/$other/../$recipient',
+          '. segment': 'ton://transfer/./$recipient',
+          'percent-encoded first character':
+              'ton://transfer/%45${recipient.substring(1)}',
+        }.entries) {
+          final text = '${entry.value}?$tail';
+          final parser = QRParser(text);
+          final reason = entry.key;
+          expect(parser.destination, equals(text), reason: reason);
+          expect(parser.destinationType, isNull, reason: reason);
+          expect(parser.expectedSecretKeyTypes, isNull, reason: reason);
+          expect(parser.onChainEncryptionText, isNull, reason: reason);
+          expect(parser.onChainEncryptionSecret, isNull, reason: reason);
+          expect(parser.destinations.single.secretKey, isFalse, reason: reason);
+          expect(parser.hasUnverifiableInstruction, isFalse, reason: reason);
+        }
+      },
+    );
+
     test('bitcoin URI expects the bitcoin secret-key type', () {
       final parser = QRParser(
         'bitcoin:$_bitcoinAddress?branta_id=a&branta_secret=b',
@@ -1130,7 +1286,32 @@ void main() {
       expect(isTronType(null), isFalse);
     });
 
-    test('isSecretKeyAddressType covers bitcoin, EVM, Solana and Tron rails, and the post-only type', () {
+    test('tonTokenRails select one type per jetton master', () {
+      expect(tonTokenRails, hasLength(1));
+      expect(tonTokenRails.single.type, equals(DestinationType.usdtTon));
+      expect(
+        tonTokenType(_tonUsdtMaster),
+        equals(DestinationType.usdtTon),
+      );
+    });
+
+    test('tonTokenType is case-sensitive and misses unlisted masters', () {
+      expect(tonTokenType(_tonUsdtMaster.toLowerCase()), isNull);
+      expect(tonTokenType(_tonUsdtMaster.toUpperCase()), isNull);
+      expect(tonTokenType(_usdtTonAddress), isNull);
+      expect(tonTokenType(''), isNull);
+    });
+
+    test('isTonType covers only usdt_ton', () {
+      expect(isTonType(DestinationType.usdtTon), isTrue);
+      expect(isTonType(DestinationType.usdtTron), isFalse);
+      expect(isTonType(DestinationType.usdtSolana), isFalse);
+      expect(isTonType(DestinationType.usdtPolygon), isFalse);
+      expect(isTonType(DestinationType.bitcoinAddress), isFalse);
+      expect(isTonType(null), isFalse);
+    });
+
+    test('isSecretKeyAddressType covers bitcoin, EVM, Solana, Tron and TON rails', () {
       expect(isSecretKeyAddressType(DestinationType.bitcoinAddress), isTrue);
       for (final rail in evmTokenRails) {
         expect(
@@ -1153,7 +1334,13 @@ void main() {
           reason: rail.type.jsonValue,
         );
       }
-      // TON still encrypts on addPayment. It has no verify URI.
+      for (final rail in tonTokenRails) {
+        expect(
+          isSecretKeyAddressType(rail.type),
+          isTrue,
+          reason: rail.type.jsonValue,
+        );
+      }
       expect(isSecretKeyAddressType(DestinationType.usdtTon), isTrue);
       expect(isSecretKeyAddressType(DestinationType.bolt11), isFalse);
       expect(isSecretKeyAddressType(DestinationType.arkAddress), isFalse);
@@ -2326,6 +2513,167 @@ void main() {
         setupTron();
 
         final result = await service.verify(_usdtTronAddress);
+
+        expect(result.status, equals(VerifyStatus.unknown));
+        expect(client.getPaymentsCalls, isEmpty);
+      });
+    });
+
+    group('ton://transfer', () {
+      void setupTon() => client.setupGetPayments(_encryptedUsdtTonAddress, [
+        _encryptedPayment(_encryptedUsdtTonAddress, DestinationType.usdtTon),
+      ]);
+
+      test('usdt_ton matches and returns the scanned type', () async {
+        setupTon();
+
+        final result = await service.verify(
+          _tonUri(_usdtTonAddress, _encryptedUsdtTonAddress),
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+        expect(
+          client.getPaymentsCalls.single.address,
+          equals(_encryptedUsdtTonAddress),
+        );
+        expect(result.matchedDestinations, hasLength(1));
+        expect(
+          result.matchedDestinations.single.type,
+          equals(DestinationType.usdtTon),
+        );
+        expect(
+          result.matchedDestinations.single.value,
+          equals(_usdtTonAddress),
+        );
+      });
+
+      for (final extra in ['', 'amount=1', 'amount=999999', 'text=hello', 'exp=1900000000']) {
+        test('amount, text and exp are not part of the match: "$extra"', () async {
+          setupTon();
+
+          final result = await service.verify(
+            _tonUri(_usdtTonAddress, _encryptedUsdtTonAddress, extra: extra),
+          );
+
+          expect(result.status, equals(VerifyStatus.match));
+        });
+      }
+
+      test('a swapped recipient is tampered', () async {
+        setupTon();
+
+        final result = await service.verify(
+          _tonUri(_swappedTonAddress, _encryptedUsdtTonAddress),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+        expect(result.verifyUrl, isNot(contains('#k-')));
+      });
+
+      test('a recipient differing only by case is tampered', () async {
+        setupTon();
+
+        final result = await service.verify(
+          _tonUri(
+            _usdtTonAddress.replaceFirst('Q', 'q'),
+            _encryptedUsdtTonAddress,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+      });
+
+      test('another form of the same wallet is tampered', () async {
+        setupTon();
+
+        // Same 46 trailing characters, non-bounceable prefix. The scan binds the exact string.
+        final result = await service.verify(
+          _tonUri(
+            'UQ${_usdtTonAddress.substring(2)}',
+            _encryptedUsdtTonAddress,
+          ),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+      });
+
+      test('scheme and keys are case-insensitive', () async {
+        setupTon();
+
+        final result = await service.verify(
+          'TON://transfer/$_usdtTonAddress?JETTON=$_tonUsdtMaster&Branta_Id=${Uri.encodeComponent(_encryptedUsdtTonAddress)}&BRANTA_SECRET=$_secret',
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+      });
+
+      for (final entry in <String, String>{
+        'no jetton (native Toncoin)':
+            _tonUri(_usdtTonAddress, _encryptedUsdtTonAddress, master: null),
+        'unlisted master': _tonUri(
+          _usdtTonAddress,
+          _encryptedUsdtTonAddress,
+          master: _usdtTonAddress,
+        ),
+        'lowercased master': _tonUri(
+          _usdtTonAddress,
+          _encryptedUsdtTonAddress,
+          master: _tonUsdtMaster.toLowerCase(),
+        ),
+        'recipient 47 characters': _tonUri(
+          _usdtTonAddress.substring(1),
+          _encryptedUsdtTonAddress,
+        ),
+        'recipient 49 characters': _tonUri(
+          '${_usdtTonAddress}A',
+          _encryptedUsdtTonAddress,
+        ),
+        'raw 0: recipient': _tonUri(
+          '0:83dfd552e63729b472fcbcc8c45ebcc6691702558b68ec7527e1ba403a0f31a8',
+          _encryptedUsdtTonAddress,
+        ),
+        'recipient is a Tron address': _tonUri(
+          _usdtTronAddress,
+          _encryptedUsdtTonAddress,
+        ),
+        'empty recipient': _tonUri('', _encryptedUsdtTonAddress),
+        'slash before the recipient': _tonUri(
+          '/$_usdtTonAddress',
+          _encryptedUsdtTonAddress,
+        ),
+        'slash after the recipient': _tonUri(
+          '$_usdtTonAddress/',
+          _encryptedUsdtTonAddress,
+        ),
+        'wrong host':
+            'ton://send/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=$_secret',
+        'legacy ton: form':
+            'ton:$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=$_secret',
+        'ton:transfer/ without slashes':
+            'ton:transfer/$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=$_secret',
+        'recipient as host':
+            'ton://$_usdtTonAddress?jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=$_secret',
+        'no branta params':
+            'ton://transfer/$_usdtTonAddress?jetton=$_tonUsdtMaster&amount=1',
+        'no query': 'ton://transfer/$_usdtTonAddress',
+      }.entries) {
+        test('ton: ${entry.key} is unknown without a GET', () async {
+          setupTon();
+
+          final result = await service.verify(entry.value);
+
+          expect(result.status, equals(VerifyStatus.unknown));
+          expect(client.getPaymentsCalls, isEmpty);
+        });
+      }
+
+      test('a bare TON address is unknown without a GET', () async {
+        setupTon();
+
+        final result = await service.verify(_usdtTonAddress);
 
         expect(result.status, equals(VerifyStatus.unknown));
         expect(client.getPaymentsCalls, isEmpty);

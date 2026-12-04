@@ -410,5 +410,59 @@ void main() {
         equals(VerifyStatus.unknown),
       );
     });
+
+    // TON examples from the docs. They expire 2027-12-04 and need regenerating then.
+    const tonUsdt =
+        'ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs'
+        '&branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANIiPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTtawdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D'
+        '&branta_secret=196d0478-3b6f-4214-84e6-3d01786bd367';
+    const tonTampered =
+        'ton://transfer/UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs'
+        '&branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANIiPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTtawdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D'
+        '&branta_secret=196d0478-3b6f-4214-84e6-3d01786bd367';
+    const bareTon = 'EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by';
+    const tonWithoutBranta =
+        'ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
+    const tonWithoutJetton =
+        'ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by'
+        '?branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANIiPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTtawdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D'
+        '&branta_secret=196d0478-3b6f-4214-84e6-3d01786bd367';
+
+    test('TON USDT returns a match bound to usdt_ton', () async {
+      final result = await service.verify(tonUsdt);
+      expect(result.status, equals(VerifyStatus.match));
+      expect(
+        result.matchedDestinations.map((d) => d.type?.jsonValue),
+        equals(['usdt_ton']),
+      );
+    });
+
+    test('TON USDT with a swapped recipient returns tampered', () async {
+      final result = await service.verify(tonTampered);
+      expect(result.status, equals(VerifyStatus.tampered));
+      expect(result.payments, isEmpty);
+      expect(result.verifyUrl, isNot(contains('#k-')));
+    });
+
+    test('a bare TON address returns unknown', () async {
+      expect(
+        (await service.verify(bareTon)).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
+
+    test('TON USDT without Branta params returns unknown', () async {
+      expect(
+        (await service.verify(tonWithoutBranta)).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
+
+    test('TON without a jetton returns unknown', () async {
+      expect(
+        (await service.verify(tonWithoutJetton)).status,
+        equals(VerifyStatus.unknown),
+      );
+    });
   }, skip: skipLive);
 }
