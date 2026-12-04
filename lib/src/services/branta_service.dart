@@ -74,7 +74,7 @@ Payment _copyPayment(Payment payment) {
 }
 
 bool _addressesMatch(String a, String b, {bool caseSensitive = false}) {
-  // Solana and Tron addresses are base58, so compare them exactly. Skip the bech32 and 0x
+  // Solana and Tron addresses are base58 and TON addresses are base64url, so compare them exactly. Skip the bech32 and 0x
   // folds: a base58 address can begin with "bc1".
   if (caseSensitive) return a == b;
   bool isBech32(String v) =>
@@ -102,7 +102,7 @@ String? _uniformOnChainAddress(QRParser parser) {
   return first;
 }
 
-/// The types this scan may decrypt: one ERC-681, Solana Pay, or `tron:` rail, or bitcoin.
+/// The types this scan may decrypt: one ERC-681, Solana Pay, `tron:`, or `ton://transfer` rail, or bitcoin.
 Set<DestinationType>? _expectedSecretKeyTypes(QRParser parser) {
   final types = parser.expectedSecretKeyTypes;
   if (types == null || types.isEmpty) return null;
@@ -353,7 +353,8 @@ class BrantaService {
           !_addressesMatch(
             decrypted,
             expectedOnChainAddress,
-            caseSensitive: isSolanaType(type) || isTronType(type),
+            caseSensitive:
+                isSolanaType(type) || isTronType(type) || isTonType(type),
           )) {
         continue;
       }

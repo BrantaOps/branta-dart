@@ -163,14 +163,42 @@ DestinationType? tronTokenType(String contract) {
 bool isTronType(DestinationType? type) =>
     type != null && tronTokenRails.any((rail) => rail.type == type);
 
+/// A TON `ton://transfer/<recipient>?jetton=<master>` rail.
+/// Package-private — not re-exported from `package:branta/branta.dart`.
+class TonTokenRail {
+  /// Base64url, so lookup is case-sensitive.
+  final String master;
+  final DestinationType type;
+
+  const TonTokenRail(this.master, this.type);
+}
+
+/// The `jetton` master selects one destination type.
+const List<TonTokenRail> tonTokenRails = [
+  TonTokenRail(
+    'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs',
+    DestinationType.usdtTon,
+  ),
+];
+
+DestinationType? tonTokenType(String master) {
+  for (final rail in tonTokenRails) {
+    if (rail.master == master) return rail.type;
+  }
+  return null;
+}
+
+/// TON addresses are case-sensitive base64url.
+bool isTonType(DestinationType? type) =>
+    type != null && tonTokenRails.any((rail) => rail.type == type);
+
 /// Address rails `addPayment` encrypts with one UUID secret.
-/// TON is included so POST still works. It has no verify URI.
 final Set<DestinationType> _uuidSecretDestinationTypes = {
   DestinationType.bitcoinAddress,
   for (final rail in evmTokenRails) rail.type,
   for (final rail in solanaTokenRails) rail.type,
   for (final rail in tronTokenRails) rail.type,
-  DestinationType.usdtTon,
+  for (final rail in tonTokenRails) rail.type,
 };
 
 /// Address rails encrypted with a random branta_secret (not a derived key).

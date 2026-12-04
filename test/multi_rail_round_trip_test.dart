@@ -39,19 +39,6 @@ class _SecretKeyRail {
   final bool caseFold;
 }
 
-/// Encrypted by addPayment, but there is no verify URI for them.
-class _PostOnlyRail {
-  const _PostOnlyRail({
-    required this.type,
-    required this.scheme,
-    required this.address,
-  });
-
-  final DestinationType type;
-  final String scheme;
-  final String address;
-}
-
 String _uniq() {
   final now = DateTime.now().millisecondsSinceEpoch.toRadixString(16);
   final rand = Random().nextInt(0xffffff).toRadixString(16).padLeft(6, '0');
@@ -73,10 +60,16 @@ TronTokenRail _tronRailFor(DestinationType type) =>
 bool _isTron(DestinationType type) =>
     tronTokenRails.any((rail) => rail.type == type);
 
+TonTokenRail _tonRailFor(DestinationType type) =>
+    tonTokenRails.firstWhere((rail) => rail.type == type);
+
+bool _isTon(DestinationType type) =>
+    tonTokenRails.any((rail) => rail.type == type);
+
 String _brantaQuery(String encrypted, String secret) =>
     'branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 
-/// bitcoin: URI for bitcoin, Solana Pay URI for the Solana rails, `tron:` URI for the Tron rail, ERC-681 transfer URI for every EVM rail.
+/// bitcoin: URI for bitcoin, Solana Pay URI for the Solana rails, `tron:` URI for the Tron rail, `ton://transfer` URI for the TON rail, ERC-681 transfer URI for every EVM rail.
 String _secretKeyUri(
   DestinationType type,
   String recipient,
@@ -93,6 +86,9 @@ String _secretKeyUri(
   if (_isTron(type)) {
     return 'tron:$recipient?token=${_tronRailFor(type).contract}&${_brantaQuery(encrypted, secret)}';
   }
+  if (_isTon(type)) {
+    return 'ton://transfer/$recipient?jetton=${_tonRailFor(type).master}&${_brantaQuery(encrypted, secret)}';
+  }
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$recipient&uint256=1000000&${_brantaQuery(encrypted, secret)}';
 }
@@ -104,6 +100,9 @@ String _uriWithoutBranta(DestinationType type, String recipient) {
   }
   if (_isTron(type)) {
     return 'tron:$recipient?token=${_tronRailFor(type).contract}';
+  }
+  if (_isTon(type)) {
+    return 'ton://transfer/$recipient?jetton=${_tonRailFor(type).master}';
   }
   final rail = _railFor(type);
   return 'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$recipient&uint256=1000000';
@@ -190,13 +189,10 @@ const _secretKeyRails = <_SecretKeyRail>[
     address: 'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV',
     swapped: 'TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E',
   ),
-];
-
-const _postOnlyRails = <_PostOnlyRail>[
-  _PostOnlyRail(
+  _SecretKeyRail(
     type: DestinationType.usdtTon,
-    scheme: 'ton',
     address: 'EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by',
+    swapped: 'UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K',
   ),
 ];
 
@@ -288,30 +284,6 @@ void main() {
                 .status,
             equals(VerifyStatus.unknown),
           );
-        },
-        timeout: const Timeout(Duration(seconds: 45)),
-      );
-    }
-
-    for (final rail in _postOnlyRails) {
-      test(
-        'post-only ${rail.type.jsonValue}: encrypts but does not verify',
-        () async {
-          final payment = PaymentBuilder()
-              .addDestination(rail.address, type: rail.type)
-              .setTtl(180)
-              .build();
-
-          final created = await service.addPayment(payment);
-          final encrypted = created.payment.destinations.single.value;
-
-          expect(created.payment.destinations.single.type, equals(rail.type));
-          expect(encrypted, isNot(equals(rail.address)));
-
-          final result = await service.verify(
-            '${rail.scheme}:${rail.address}?${_brantaQuery(encrypted, created.secret)}',
-          );
-          expect(result.status, equals(VerifyStatus.unknown));
         },
         timeout: const Timeout(Duration(seconds: 45)),
       );

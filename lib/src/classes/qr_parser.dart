@@ -4,7 +4,7 @@ import '../helpers/branta_extensions.dart';
 class QrDestination {
   final String value;
 
-  /// Rail this value belongs to. Set for bitcoin, ERC-681, Solana Pay, and `tron:` transfers.
+  /// Rail this value belongs to. Set for bitcoin, ERC-681, Solana Pay, `tron:`, and `ton://transfer` transfers.
   final DestinationType? type;
 
   /// True when this instruction is a secret-key address rail for verify.
@@ -165,6 +165,35 @@ final RegExp _tronAddress = RegExp(r'^T[1-9A-HJ-NP-Za-km-z]{33}$');
   return (type: type, address: address);
 }
 
+final RegExp _tonAddress = RegExp(r'^[A-Za-z0-9_-]{48}$');
+
+/// TON jetton transfer, `ton://transfer/<recipient>?jetton=<master>`. The `jetton` master
+/// selects one destination type, and a missing or unlisted master is not bound. A missing
+/// `jetton` is a native Toncoin transfer. The recipient is the 48-character base64url text
+/// between `ton://transfer/` and the first `?` or `#`, case-sensitive and taken raw. The
+/// raw text is checked, not `Uri`, because non-special-scheme hosts parse differently per
+/// library.
+({DestinationType type, String address})? _parseTon(String text) {
+  // The scheme is case-insensitive. The host is exactly lowercase `transfer`.
+  const scheme = 'ton:';
+  const hostPath = '//transfer/';
+  if (!_startsWithI(text, scheme) ||
+      !text.startsWith(hostPath, scheme.length)) {
+    return null;
+  }
+  var address = text.substring(scheme.length + hostPath.length);
+  for (final delimiter in ['?', '#']) {
+    final cut = address.indexOf(delimiter);
+    if (cut != -1) address = address.substring(0, cut);
+  }
+  if (!_tonAddress.hasMatch(address)) return null;
+  final master = parseQueryString(_queryFromText(text))['jetton'];
+  if (master == null) return null;
+  final type = tonTokenType(master);
+  if (type == null) return null;
+  return (type: type, address: address);
+}
+
 class QRParser {
   final List<QrDestination> destinations = [];
   String? onChainEncryptionText;
@@ -174,6 +203,7 @@ class QRParser {
   /// ERC-681 sets one type from the chain id and token contract.
   /// Solana Pay sets one type from the `spl-token` mint.
   /// `tron:` sets one type from the `token` contract.
+  /// `ton://transfer` sets one type from the `jetton` master.
   /// Bitcoin sets `bitcoin_address`.
   List<DestinationType>? expectedSecretKeyTypes;
 
@@ -190,12 +220,17 @@ class QRParser {
     }
 
     final scheme = uri.scheme.toLowerCase();
-    if (scheme == 'ethereum' || scheme == 'solana' || scheme == 'tron') {
+    if (scheme == 'ethereum' ||
+        scheme == 'solana' ||
+        scheme == 'tron' ||
+        scheme == 'ton') {
       final transfer = scheme == 'ethereum'
           ? _parseErc681(text)
           : scheme == 'solana'
           ? _parseSolanaPay(text)
-          : _parseTron(text);
+          : scheme == 'tron'
+          ? _parseTron(text)
+          : _parseTon(text);
       if (transfer == null) {
         destinations.add(QrDestination(text, null));
         return;
