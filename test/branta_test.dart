@@ -1131,6 +1131,49 @@ void main() {
       });
     }
 
+    test(
+      'ton://transfer does not bind userinfo, port, host case or dot segments',
+      () {
+        const recipient = _swappedTonAddress;
+        const other = _usdtTonAddress;
+        const tail = 'jetton=$_tonUsdtMaster&branta_id=abc&branta_secret=1234';
+
+        final control = QRParser('ton://transfer/$recipient?$tail');
+        expect(control.destination, equals(recipient));
+        expect(control.destinationType, equals(DestinationType.usdtTon));
+        expect(
+          control.expectedSecretKeyTypes,
+          equals([DestinationType.usdtTon]),
+        );
+        expect(control.onChainEncryptionText, equals('abc'));
+        expect(control.onChainEncryptionSecret, equals('1234'));
+
+        for (final entry in <String, String>{
+          'userinfo x@': 'ton://x@transfer/$recipient',
+          'userinfo of another address': 'ton://$other@transfer/$recipient',
+          'userinfo transfer@': 'ton://transfer@transfer/$recipient',
+          'port :80': 'ton://transfer:80/$recipient',
+          'empty port :': 'ton://transfer:/$recipient',
+          'uppercase host': 'ton://TRANSFER/$recipient',
+          '.. segment': 'ton://transfer/$other/../$recipient',
+          '. segment': 'ton://transfer/./$recipient',
+          'percent-encoded first character':
+              'ton://transfer/%45${recipient.substring(1)}',
+        }.entries) {
+          final text = '${entry.value}?$tail';
+          final parser = QRParser(text);
+          final reason = entry.key;
+          expect(parser.destination, equals(text), reason: reason);
+          expect(parser.destinationType, isNull, reason: reason);
+          expect(parser.expectedSecretKeyTypes, isNull, reason: reason);
+          expect(parser.onChainEncryptionText, isNull, reason: reason);
+          expect(parser.onChainEncryptionSecret, isNull, reason: reason);
+          expect(parser.destinations.single.secretKey, isFalse, reason: reason);
+          expect(parser.hasUnverifiableInstruction, isFalse, reason: reason);
+        }
+      },
+    );
+
     test('bitcoin URI expects the bitcoin secret-key type', () {
       final parser = QRParser(
         'bitcoin:$_bitcoinAddress?branta_id=a&branta_secret=b',
