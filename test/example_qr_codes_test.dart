@@ -411,7 +411,7 @@ void main() {
       );
     });
 
-    // TON examples from the docs. They expire 2027-12-04 and need regenerating then.
+    // TON and native ETH examples from the docs. They expire 2027-12-04 and need regenerating then.
     const tonUsdt =
         'ton://transfer/EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by?jetton=EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs'
         '&branta_id=1gVqK%2BJEduLueAPOVVn%2FLwcfANIiPdU%2BhmruYrQcyHEPADC7oo%2BBOrJHQ6QUkekzakpKTtawdnGK4eR5GaNKndooVd2qbR2eOpC5tg%3D%3D'
@@ -464,5 +464,55 @@ void main() {
         equals(VerifyStatus.unknown),
       );
     });
+
+    const nativeEth =
+        'ethereum:0x278297528c32eCa01295B0d2135984d3442ec963@1?value=10000000000000000'
+        '&branta_id=5S1FWw40XxU%2FX05OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D'
+        '&branta_secret=fd040b80-ffee-4407-ac47-2265b230e5cc';
+    const nativeEthTampered =
+        'ethereum:0x2222222222222222222222222222222222222222@1?value=10000000000000000'
+        '&branta_id=5S1FWw40XxU%2FX05OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D'
+        '&branta_secret=fd040b80-ffee-4407-ac47-2265b230e5cc';
+    const bareEth = '0x278297528c32eCa01295B0d2135984d3442ec963';
+    const nativeEthWithoutBranta =
+        'ethereum:0x278297528c32eCa01295B0d2135984d3442ec963@1?value=10000000000000000';
+    const nativeEthWithoutChainId =
+        'ethereum:0x278297528c32eCa01295B0d2135984d3442ec963?value=10000000000000000'
+        '&branta_id=5S1FWw40XxU%2FX05OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D'
+        '&branta_secret=fd040b80-ffee-4407-ac47-2265b230e5cc';
+    const nativeEthWithAddressParam =
+        'ethereum:0x278297528c32eCa01295B0d2135984d3442ec963@1?address=0x2222222222222222222222222222222222222222&value=10000000000000000'
+        '&branta_id=5S1FWw40XxU%2FX05OI53OqGfKyOMJnLg6qqMqfCB8M8Bc1a%2B6FXhuKSeEcwr5S5w9LSGhoQqD%2FQN7NGNIeUYi%2FGU0HfpH7w%3D%3D'
+        '&branta_secret=fd040b80-ffee-4407-ac47-2265b230e5cc';
+
+    test('Native ETH returns a match bound to eth_ethereum only', () async {
+      final result = await service.verify(nativeEth);
+      expect(result.status, equals(VerifyStatus.match));
+      expect(
+        result.matchedDestinations.map((d) => d.type?.jsonValue),
+        equals(['eth_ethereum']),
+      );
+    });
+
+    test('Tampered Native ETH returns tampered', () async {
+      final result = await service.verify(nativeEthTampered);
+      expect(result.status, equals(VerifyStatus.tampered));
+      expect(result.payments, isEmpty);
+      expect(result.verifyUrl, isNot(contains('#k-')));
+    });
+
+    for (final entry in <String, String>{
+      'Bare ETH address': bareEth,
+      'Native ETH without Branta': nativeEthWithoutBranta,
+      'Native ETH without chain id': nativeEthWithoutChainId,
+      'Native ETH with an address param': nativeEthWithAddressParam,
+    }.entries) {
+      test('${entry.key} returns unknown', () async {
+        expect(
+          (await service.verify(entry.value)).status,
+          equals(VerifyStatus.unknown),
+        );
+      });
+    }
   }, skip: skipLive);
 }

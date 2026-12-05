@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:branta/branta.dart';
 import 'package:branta/src/enums/destination_type.dart' hide DestinationType;
 import 'package:branta/src/exceptions/incomplete_error.dart';
@@ -7,6 +10,8 @@ import 'package:branta/src/classes/qr_parser.dart';
 import 'package:branta/src/interfaces/aes_encryption.dart';
 import 'package:branta/src/interfaces/branta_client.dart';
 import 'package:branta/src/interfaces/secret_generator.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 class ClientCall {
@@ -209,6 +214,9 @@ const String _encryptedUsdtTonAddress = 'encrypted-usdt-ton-address';
 const String _tonUsdtMaster = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
 const String _swappedTonAddress =
     'UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K';
+const String _ethAddress = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+const String _encryptedEthAddress = 'encrypted-eth-address';
+const String _swappedEthAddress = '0x2546BcD3c84621e976D8185a91A922aE77ECEc30';
 const String _usdtSolanaAddress = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
 const String _encryptedUsdtSolanaAddress = 'encrypted-usdt-solana-address';
 const String _usdcSolanaAddress = '7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDofycyinf';
@@ -280,6 +288,29 @@ String _tonUri(
   final jetton = master == null ? '' : 'jetton=$master&';
   return 'ton://transfer/$recipient?$jetton${extra.isEmpty ? '' : '$extra&'}branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 }
+
+/// Native ETH URI, `ethereum:<recipient>@1`, with the Branta params. [chain] and [extra] let a test break the shape.
+String _ethUri(
+  String recipient,
+  String encrypted, {
+  String secret = _secret,
+  String extra = '',
+  String chain = '@1',
+}) =>
+    'ethereum:$recipient$chain?${extra}branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
+
+String _brantaEthLookup([String recipient = _ethAddress]) => _ethUri(
+  recipient,
+  _encryptedEthAddress,
+  extra: 'value=1000000000000000000&',
+);
+
+/// Native ETH URI vectors shared by every Branta SDK. Run from the package root, like `pubspec.yaml` in the header test.
+final List<Map<String, dynamic>> _nativeEthVectors =
+    ((jsonDecode(File('test/fixtures/native-eth-uris.json').readAsStringSync())
+                as Map<String, dynamic>)['vectors']
+            as List)
+        .cast<Map<String, dynamic>>();
 
 /// One mixed-case deposit per rail, so a payment holding two rails never shares an address
 /// and a lowercase scan still differs from the stored text.
@@ -414,6 +445,7 @@ void _setupDefaultMocks(MockAesEncryption aes) {
     _secret,
     _usdtTonAddress,
   );
+  aes.setupDecryptResult(_encryptedEthAddress, _secret, _ethAddress);
   aes.setupDecryptResult(
     _encryptedUsdtSolanaAddress,
     _secret,
@@ -430,6 +462,7 @@ void _setupDefaultMocks(MockAesEncryption aes) {
   aes.setupEncrypt(_usdtBscAddress, _secret, _encryptedUsdtBscAddress);
   aes.setupEncrypt(_usdcBscAddress, _secret, _encryptedUsdcBscAddress);
   aes.setupEncrypt(_usdtTonAddress, _secret, _encryptedUsdtTonAddress);
+  aes.setupEncrypt(_ethAddress, _secret, _encryptedEthAddress);
   aes.setupEncrypt(_usdtSolanaAddress, _secret, _encryptedUsdtSolanaAddress);
   aes.setupEncrypt(_usdcSolanaAddress, _secret, _encryptedUsdcSolanaAddress);
   aes.setupEncrypt(
@@ -1174,6 +1207,64 @@ void main() {
       },
     );
 
+    group('native ETH', () {
+      for (final vector in _nativeEthVectors.where((v) => v['bound'] == true)) {
+        test('bound: ${vector['name']}', () {
+          final parser = QRParser(vector['uri'] as String);
+
+          expect(parser.destinations, hasLength(1));
+          final destination = parser.destinations.single;
+          expect(destination.value, equals(vector['address']));
+          expect(destination.type, equals(DestinationType.ethEthereum));
+          expect(destination.secretKey, isTrue);
+          expect(
+            parser.expectedSecretKeyTypes,
+            equals([DestinationType.ethEthereum]),
+          );
+          expect(parser.onChainEncryptionText, equals(vector['id']));
+          expect(parser.onChainEncryptionSecret, equals(vector['secret']));
+        });
+      }
+
+      for (final vector in _nativeEthVectors.where((v) => v['bound'] != true)) {
+        test('not bound: ${vector['name']}', () {
+          final parser = QRParser(vector['uri'] as String);
+
+          expect(parser.expectedSecretKeyTypes, isNull);
+          expect(parser.onChainEncryptionText, isNull);
+          expect(parser.onChainEncryptionSecret, isNull);
+          expect(parser.destinations.every((d) => !d.secretKey), isTrue);
+        });
+      }
+
+      test('does not change token transfers', () {
+        final token = evmTokenRails.first;
+        final parser = QRParser(
+          'ethereum:${token.contract}@${token.chainId}/transfer?address=$_deposit&uint256=1&branta_id=abc&branta_secret=sec',
+        );
+
+        expect(parser.destinations, hasLength(1));
+        expect(parser.destination, equals(_deposit));
+        expect(parser.destinationType, equals(token.type));
+        expect(parser.destinations.single.secretKey, isTrue);
+        expect(parser.expectedSecretKeyTypes, equals([token.type]));
+      });
+
+      for (final rail in evmTokenRails) {
+        test('a token URI never binds eth_ethereum: ${rail.type.jsonValue}', () {
+          final parser = QRParser(
+            'ethereum:${rail.contract}@${rail.chainId}/transfer?address=$_deposit&branta_id=abc&branta_secret=sec',
+          );
+
+          expect(
+            parser.expectedSecretKeyTypes,
+            isNot(contains(DestinationType.ethEthereum)),
+          );
+          expect(parser.destinationType, equals(rail.type));
+        });
+      }
+    });
+
     test('bitcoin URI expects the bitcoin secret-key type', () {
       final parser = QRParser(
         'bitcoin:$_bitcoinAddress?branta_id=a&branta_secret=b',
@@ -1309,6 +1400,21 @@ void main() {
       expect(isTonType(DestinationType.usdtPolygon), isFalse);
       expect(isTonType(DestinationType.bitcoinAddress), isFalse);
       expect(isTonType(null), isFalse);
+    });
+
+    test('ethEthereum is native and not a token rail', () {
+      expect(DestinationType.ethEthereum.jsonValue, equals('eth_ethereum'));
+      expect(
+        DestinationType.fromJson('eth_ethereum'),
+        equals(DestinationType.ethEthereum),
+      );
+      expect(isSecretKeyAddressType(DestinationType.ethEthereum), isTrue);
+      for (final rail in evmTokenRails) {
+        expect(rail.type, isNot(equals(DestinationType.ethEthereum)));
+      }
+      expect(isSolanaType(DestinationType.ethEthereum), isFalse);
+      expect(isTronType(DestinationType.ethEthereum), isFalse);
+      expect(isTonType(DestinationType.ethEthereum), isFalse);
     });
 
     test('isSecretKeyAddressType covers bitcoin, EVM, Solana, Tron and TON rails', () {
@@ -2680,6 +2786,180 @@ void main() {
       });
     });
 
+    group('native ETH', () {
+      void setupEth() => client.setupGetPayments(_encryptedEthAddress, [
+        _encryptedPayment(_encryptedEthAddress, DestinationType.ethEthereum),
+      ]);
+
+      test('a native URI matches and binds eth_ethereum', () async {
+        setupEth();
+
+        final result = await service.verify(_brantaEthLookup());
+
+        expect(result.status, equals(VerifyStatus.match));
+        expect(result.matchedDestinations, hasLength(1));
+        final matched = result.matchedDestinations.single;
+        expect(matched.type, equals(DestinationType.ethEthereum));
+        expect(matched.value, equals(_ethAddress));
+        expect(matched.isEncrypted, isFalse);
+        // The lookup sends the ciphertext id only. The address and the secret never reach the client.
+        final sent = client.getPaymentsCalls
+            .map((call) => call.address)
+            .join(' ')
+            .toLowerCase();
+        expect(client.getPaymentsCalls, hasLength(1));
+        expect(sent, contains(_encryptedEthAddress));
+        expect(sent, isNot(contains(_ethAddress.toLowerCase())));
+        expect(sent, isNot(contains(_secret.toLowerCase())));
+      });
+
+      for (final extra in [
+        '',
+        'value=999999&',
+        'gas=21000&',
+        'gasLimit=1&',
+        'gasPrice=1&',
+        'uint256=1&',
+      ]) {
+        test('amount and gas are not bound: "$extra"', () async {
+          setupEth();
+
+          final result = await service.verify(
+            _ethUri(_ethAddress, _encryptedEthAddress, extra: extra),
+          );
+
+          expect(result.status, equals(VerifyStatus.match));
+        });
+      }
+
+      test('a recipient differing only by case is a match', () async {
+        // A lookup decrypts the stored payment in place, so each scan gets a fresh one.
+        setupEth();
+        final lower = await service.verify(
+          _brantaEthLookup(_ethAddress.toLowerCase()),
+        );
+        setupEth();
+        final upper = await service.verify(
+          _brantaEthLookup('0x${_ethAddress.substring(2).toUpperCase()}'),
+        );
+
+        expect(lower.status, equals(VerifyStatus.match));
+        expect(upper.status, equals(VerifyStatus.match));
+      });
+
+      test('a swapped recipient is tampered', () async {
+        setupEth();
+
+        final result = await service.verify(
+          _brantaEthLookup(_swappedEthAddress),
+        );
+
+        expect(result.status, equals(VerifyStatus.tampered));
+        expect(result.matchedDestinations, isEmpty);
+        expect(result.verifyUrl, isNot(contains('#k-')));
+      });
+
+      test('scheme and keys are case-insensitive', () async {
+        setupEth();
+
+        final result = await service.verify(
+          'ETHEREUM:$_ethAddress@1?VALUE=1&Branta_Id=${Uri.encodeComponent(_encryptedEthAddress)}&BRANTA_SECRET=$_secret',
+        );
+
+        expect(result.status, equals(VerifyStatus.match));
+      });
+
+      test('decrypts only the native rail', () async {
+        client.setupGetPayments(_encryptedEthAddress, [
+          Payment(
+            destinations: [
+              Destination(
+                value: _encryptedEthAddress,
+                type: DestinationType.ethEthereum,
+                id: 'eth-id',
+              ),
+              Destination(
+                value: _encryptedUsdtEthereumAddress,
+                type: DestinationType.usdtEthereum,
+                id: 'usdt-id',
+              ),
+            ],
+          ),
+        ]);
+
+        final result = await service.verify(_brantaEthLookup());
+
+        expect(result.status, equals(VerifyStatus.match));
+        expect(result.matchedDestinations, hasLength(1));
+        expect(
+          result.matchedDestinations.single.type,
+          equals(DestinationType.ethEthereum),
+        );
+        expect(
+          aes.decryptCalls.map((call) => call.encrypted),
+          isNot(contains(_encryptedUsdtEthereumAddress)),
+        );
+      });
+
+      test('when only another rail is posted it is unknown', () async {
+        client.setupGetPayments(_encryptedEthAddress, [
+          _encryptedPayment(
+            _encryptedUsdtEthereumAddress,
+            DestinationType.usdtEthereum,
+          ),
+        ]);
+
+        final result = await service.verify(_brantaEthLookup());
+
+        expect(result.status, equals(VerifyStatus.unknown));
+      });
+
+      for (final entry in <String, String>{
+        'no chain id': _ethUri(_ethAddress, _encryptedEthAddress, chain: ''),
+        'another chain': _ethUri(
+          _ethAddress,
+          _encryptedEthAddress,
+          chain: '@137',
+        ),
+        'zero-padded chain id': _ethUri(
+          _ethAddress,
+          _encryptedEthAddress,
+          chain: '@01',
+        ),
+        'a function': _ethUri(
+          _ethAddress,
+          _encryptedEthAddress,
+          chain: '@1/transfer',
+        ),
+        'an address parameter': _ethUri(
+          _ethAddress,
+          _encryptedEthAddress,
+          extra: 'address=$_swappedEthAddress&',
+        ),
+        'an ENS name': _ethUri('vitalik.eth', _encryptedEthAddress),
+        'a pay- prefix': _ethUri('pay-$_ethAddress', _encryptedEthAddress),
+        'no branta params': 'ethereum:$_ethAddress@1?value=1',
+      }.entries) {
+        test('${entry.key} is unknown without a GET', () async {
+          setupEth();
+
+          final result = await service.verify(entry.value);
+
+          expect(result.status, equals(VerifyStatus.unknown));
+          expect(client.getPaymentsCalls, isEmpty);
+        });
+      }
+
+      test('a bare 0x address is unknown without a GET', () async {
+        setupEth();
+
+        final result = await service.verify(_ethAddress);
+
+        expect(result.status, equals(VerifyStatus.unknown));
+        expect(client.getPaymentsCalls, isEmpty);
+      });
+    });
+
     for (final text in [
       'ethereum://[bad/transfer',
       'solana://[bad/transfer',
@@ -3274,6 +3554,7 @@ void main() {
       (_usdtBscAddress, DestinationType.usdtBsc, _encryptedUsdtBscAddress),
       (_usdtTronAddress, DestinationType.usdtTron, _encryptedUsdtTronAddress),
       (_usdtTonAddress, DestinationType.usdtTon, _encryptedUsdtTonAddress),
+      (_ethAddress, DestinationType.ethEthereum, _encryptedEthAddress),
       (
         _usdtSolanaAddress,
         DestinationType.usdtSolana,
@@ -3311,6 +3592,33 @@ void main() {
         expect(client.lastPosted!.destinations.single.type, equals(type));
       });
     }
+
+    test('eth_ethereum POST body carries the ciphertext, never the address', () async {
+      final bodies = <String>[];
+      final httpService = BrantaService(
+        environment: BrantaEnvironment.localhost,
+        apiKey: 'test-api-key',
+        httpClient: MockClient((request) async {
+          bodies.add(request.body);
+          return http.Response(request.body, 200);
+        }),
+        aesEncryption: aes,
+        secretGenerator: MockSecretGenerator(_secret),
+      );
+      final payment = PaymentBuilder()
+          .addDestination(_ethAddress, type: DestinationType.ethEthereum)
+          .build();
+
+      await httpService.addPayment(payment);
+
+      expect(aes.encryptCalls.single.value, equals(_ethAddress));
+      expect(aes.encryptCalls.single.secret, equals(_secret));
+      expect(bodies, hasLength(1));
+      final body = bodies.single.toLowerCase();
+      expect(body, contains('"eth_ethereum"'));
+      expect(body, contains(_encryptedEthAddress));
+      expect(body, isNot(contains(_ethAddress.toLowerCase())));
+    });
 
     for (final type in [
       DestinationType.usdtBase,

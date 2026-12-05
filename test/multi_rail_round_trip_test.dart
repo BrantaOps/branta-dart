@@ -69,7 +69,7 @@ bool _isTon(DestinationType type) =>
 String _brantaQuery(String encrypted, String secret) =>
     'branta_id=${Uri.encodeComponent(encrypted)}&branta_secret=${Uri.encodeComponent(secret)}';
 
-/// bitcoin: URI for bitcoin, Solana Pay URI for the Solana rails, `tron:` URI for the Tron rail, `ton://transfer` URI for the TON rail, ERC-681 transfer URI for every EVM rail.
+/// bitcoin: URI for bitcoin, native `ethereum:<address>@1` URI for native ETH, Solana Pay URI for the Solana rails, `tron:` URI for the Tron rail, `ton://transfer` URI for the TON rail, ERC-681 transfer URI for every EVM rail.
 String _secretKeyUri(
   DestinationType type,
   String recipient,
@@ -78,6 +78,9 @@ String _secretKeyUri(
 ) {
   if (type == DestinationType.bitcoinAddress) {
     return 'bitcoin:$recipient?${_brantaQuery(encrypted, secret)}';
+  }
+  if (type == DestinationType.ethEthereum) {
+    return 'ethereum:$recipient@1?value=1000000000000000000&${_brantaQuery(encrypted, secret)}';
   }
   if (_isSolana(type)) {
     final rail = _solanaRailFor(type);
@@ -95,6 +98,9 @@ String _secretKeyUri(
 
 String _uriWithoutBranta(DestinationType type, String recipient) {
   if (type == DestinationType.bitcoinAddress) return 'bitcoin:$recipient';
+  if (type == DestinationType.ethEthereum) {
+    return 'ethereum:$recipient@1?value=1000000000000000000';
+  }
   if (_isSolana(type)) {
     return 'solana:$recipient?spl-token=${_solanaRailFor(type).mint}&amount=1';
   }
@@ -193,6 +199,12 @@ const _secretKeyRails = <_SecretKeyRail>[
     type: DestinationType.usdtTon,
     address: 'EQDtFpEwcFAEcRe5mLVh2N6C0y-_tur3BYOM93pEZPw390by',
     swapped: 'UQDYzZmfsrGzhObKJUw4gzdeIxEai3jAFbiGKGwxvxHinf4K',
+  ),
+  _SecretKeyRail(
+    type: DestinationType.ethEthereum,
+    address: '0x278297528c32eCa01295B0d2135984d3442ec963',
+    swapped: '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B',
+    caseFold: true,
   ),
 ];
 
