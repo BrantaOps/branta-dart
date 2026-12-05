@@ -4,7 +4,7 @@ import '../helpers/branta_extensions.dart';
 class QrDestination {
   final String value;
 
-  /// Rail this value belongs to. Set for bitcoin, ERC-681, Solana Pay, `tron:`, and `ton://transfer` transfers.
+  /// Rail this value belongs to. Set for bitcoin, native ETH, ERC-681, Solana Pay, `tron:`, and `ton://transfer` transfers.
   final DestinationType? type;
 
   /// True when this instruction is a secret-key address rail for verify.
@@ -89,6 +89,71 @@ String _queryFromText(String text) {
   final beforeFragment = hash == -1 ? text : text.substring(0, hash);
   final q = beforeFragment.indexOf('?');
   return q == -1 ? '' : beforeFragment.substring(q);
+}
+
+/// The raw text split once, the same way in every Branta SDK: after the first `:`, cut at
+/// the first `#`, then split at the first `?`. Nothing is decoded or normalised, so the
+/// shape checks do not depend on a URL library.
+({String path, String query}) _splitRaw(String text) {
+  final afterScheme = text.substring(text.indexOf(':') + 1);
+  final hash = afterScheme.indexOf('#');
+  final beforeFragment = hash == -1
+      ? afterScheme
+      : afterScheme.substring(0, hash);
+  final question = beforeFragment.indexOf('?');
+  return question == -1
+      ? (path: beforeFragment, query: '')
+      : (
+          path: beforeFragment.substring(0, question),
+          query: beforeFragment.substring(question + 1),
+        );
+}
+
+/// True when a raw query has [key], in any letter case, with any value, even empty or malformed.
+bool _hasQueryKey(String query, String key) {
+  for (final part in query.split('&')) {
+    final equals = part.indexOf('=');
+    final rawKey = equals == -1 ? part : part.substring(0, equals);
+    var decoded = rawKey;
+    try {
+      decoded = Uri.decodeComponent(rawKey);
+    } on ArgumentError {
+      // A key that does not decode is compared as written.
+    } on FormatException {
+      // Same.
+    }
+    if (decoded.toLowerCase() == key) return true;
+  }
+  return false;
+}
+
+/// Native ETH path: a lowercase `0x`, 40 hex digits in any case, and exactly `@1`. `0X` is not bound.
+final RegExp _nativeEthPathPattern = RegExp(r'^(0x[0-9a-fA-F]{40})@1$');
+
+/// Native ETH, `ethereum:<recipient>@1`. The chain id is part of the type, and there is no
+/// contract or function. The shape is checked on the raw text, not on `Uri` parts: the path
+/// must be exactly `<0x address>@1`, so a function (`/transfer`), a leading slash, `;`
+/// parameters, an ENS name, a percent-encoded character, and any other chain are not bound.
+/// An `address` query key is not bound either. The recipient is the path, and a wallet might
+/// read that key as the recipient.
+({DestinationType type, String address})? _parseNativeEth(
+  String path,
+  String query,
+) {
+  final match = _nativeEthPathPattern.firstMatch(path);
+  if (match == null) return null;
+  if (_hasQueryKey(query, 'address')) return null;
+  return (type: DestinationType.ethEthereum, address: match.group(1)!);
+}
+
+/// `ethereum:` is either a native transfer or an ERC-681 token transfer. The two are told
+/// apart by the raw path: a path of exactly `<0x address>@1` is native and is decided there,
+/// native or not bound, and never reaches the token parser.
+({DestinationType type, String address})? _parseEthereum(String text) {
+  final (:path, :query) = _splitRaw(text);
+  return _nativeEthPathPattern.hasMatch(path)
+      ? _parseNativeEth(path, query)
+      : _parseErc681(text);
 }
 
 final RegExp _erc681PathPattern = RegExp(
@@ -181,11 +246,7 @@ final RegExp _tonAddress = RegExp(r'^[A-Za-z0-9_-]{48}$');
       !text.startsWith(hostPath, scheme.length)) {
     return null;
   }
-  var address = text.substring(scheme.length + hostPath.length);
-  for (final delimiter in ['?', '#']) {
-    final cut = address.indexOf(delimiter);
-    if (cut != -1) address = address.substring(0, cut);
-  }
+  final address = _splitRaw(text).path.substring(hostPath.length);
   if (!_tonAddress.hasMatch(address)) return null;
   final master = parseQueryString(_queryFromText(text))['jetton'];
   if (master == null) return null;
@@ -200,6 +261,7 @@ class QRParser {
   String? onChainEncryptionSecret;
 
   /// Destination types this scan may decrypt.
+  /// Native ETH, `ethereum:<address>@1`, sets `eth_ethereum`.
   /// ERC-681 sets one type from the chain id and token contract.
   /// Solana Pay sets one type from the `spl-token` mint.
   /// `tron:` sets one type from the `token` contract.
@@ -225,7 +287,7 @@ class QRParser {
         scheme == 'tron' ||
         scheme == 'ton') {
       final transfer = scheme == 'ethereum'
-          ? _parseErc681(text)
+          ? _parseEthereum(text)
           : scheme == 'solana'
           ? _parseSolanaPay(text)
           : scheme == 'tron'

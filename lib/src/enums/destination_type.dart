@@ -16,7 +16,8 @@ enum DestinationType {
   usdtBase('usdt_base'),
   usdcBase('usdc_base'),
   usdtArbitrum('usdt_arbitrum'),
-  usdcArbitrum('usdc_arbitrum');
+  usdcArbitrum('usdc_arbitrum'),
+  ethEthereum('eth_ethereum');
 
   const DestinationType(this.jsonValue);
   final String jsonValue;
@@ -199,6 +200,8 @@ final Set<DestinationType> _uuidSecretDestinationTypes = {
   for (final rail in solanaTokenRails) rail.type,
   for (final rail in tronTokenRails) rail.type,
   for (final rail in tonTokenRails) rail.type,
+  // Native ETH on mainnet. There is no token contract, so the chain id alone selects the type.
+  DestinationType.ethEthereum,
 };
 
 /// Address rails encrypted with a random branta_secret (not a derived key).

@@ -102,7 +102,7 @@ String? _uniformOnChainAddress(QRParser parser) {
   return first;
 }
 
-/// The types this scan may decrypt: one ERC-681, Solana Pay, `tron:`, or `ton://transfer` rail, or bitcoin.
+/// The types this scan may decrypt: one native ETH, ERC-681, Solana Pay, `tron:`, or `ton://transfer` rail, or bitcoin.
 Set<DestinationType>? _expectedSecretKeyTypes(QRParser parser) {
   final types = parser.expectedSecretKeyTypes;
   if (types == null || types.isEmpty) return null;
