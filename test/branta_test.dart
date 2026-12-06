@@ -1451,6 +1451,7 @@ void main() {
       expect(isSecretKeyAddressType(DestinationType.bolt11), isFalse);
       expect(isSecretKeyAddressType(DestinationType.arkAddress), isFalse);
       expect(isSecretKeyAddressType(DestinationType.silentPayment), isFalse);
+      expect(isSecretKeyAddressType(DestinationType.sparkInvoice), isFalse);
     });
 
     test('DestinationType.fromJson reads the Base and Arbitrum types', () {

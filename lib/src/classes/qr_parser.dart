@@ -32,6 +32,7 @@ DestinationType? detectDestinationType(String value) {
   if (value.isBolt11()) return DestinationType.bolt11;
   if (value.isArk()) return DestinationType.arkAddress;
   if (value.isSilentPayment()) return DestinationType.silentPayment;
+  if (value.isSparkInvoice()) return DestinationType.sparkInvoice;
   final lower = value.toLowerCase();
   if (value.startsWith('1') ||
       value.startsWith('3') ||
