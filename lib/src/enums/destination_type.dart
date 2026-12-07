@@ -3,6 +3,7 @@ enum DestinationType {
   bolt11('bolt11'),
   arkAddress('ark_address'),
   silentPayment('silent_payment'),
+  sparkInvoice('spark_invoice'),
   usdtPolygon('usdt_polygon'),
   usdcPolygon('usdc_polygon'),
   usdtEthereum('usdt_ethereum'),

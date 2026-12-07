@@ -308,6 +308,13 @@ void main() {
         DestinationType.silentPayment,
         () => 'sp1qqroundtrip${_uniq()}',
       ),
+      (
+        DestinationType.sparkInvoice,
+        // Long enough to be an invoice, with only Bech32 characters.
+        // `b`, `i`, `o`, and `1` are not in the set.
+        () =>
+            'spark1${'q' * 100}${_uniq().replaceAll(RegExp(r'[bio1]'), 'q')}',
+      ),
     ]) {
       final type = entry.$1;
       final factory = entry.$2;

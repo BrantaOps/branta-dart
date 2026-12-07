@@ -12,6 +12,16 @@ String encodeUriComponent(String value) {
       .replaceAll('%2A', '*');
 }
 
+// One of the five Spark network prefixes, then only Bech32 characters. Letter case is ignored. Checksum and signature
+// are the wallet's job, so they are not checked here.
+final RegExp _sparkInvoice = RegExp(
+  r'^spark(?:rt|t|s|l)?1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]+$',
+  caseSensitive: false,
+);
+
+// A Spark address is 68 to 70 characters and has no signature. The shortest signed invoice is well over 150.
+const int _sparkInvoiceMinLength = 101;
+
 extension StringBrantaExtensions on String {
   bool isBolt11() {
     final lower = toLowerCase();
@@ -30,11 +40,16 @@ extension StringBrantaExtensions on String {
     return lower.startsWith('sp1') || lower.startsWith('tsp1');
   }
 
-  /// bolt11, Ark, and silent payments encrypt with a key derived from the value.
+  /// A signed Spark invoice (sats or a Spark token). A Spark address, which is only an identity key, is not one.
+  bool isSparkInvoice() =>
+      length >= _sparkInvoiceMinLength && _sparkInvoice.hasMatch(this);
+
+  /// bolt11, Ark, silent payments, and Spark invoices encrypt with a key derived from the value.
   DestinationType? getDerivedKeyType() {
     if (isBolt11()) return DestinationType.bolt11;
     if (isArk()) return DestinationType.arkAddress;
     if (isSilentPayment()) return DestinationType.silentPayment;
+    if (isSparkInvoice()) return DestinationType.sparkInvoice;
     return null;
   }
 
