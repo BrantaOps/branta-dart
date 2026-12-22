@@ -25,8 +25,9 @@ void main() {
   group('verify of a shared-key brand lookup', () {
     for (final brandCase in _cases) {
       test('${brandCase['name']}', () async {
-        final result = await _serviceReturning(brandCase['response'])
-            .verify(brandCase['uri'] as String);
+        final result = await _serviceReturning(
+          brandCase['response'],
+        ).verify(brandCase['uri'] as String);
 
         expect(result.status, equals(VerifyStatus.match));
         expect(result.payments, hasLength(1));
@@ -56,8 +57,6 @@ void main() {
 
         // A lookup carries the brand as the platform, never as a separate brand.
         expect(payment.brand, isNull);
-        // ignore: deprecated_member_use_from_same_package
-        expect(payment.childPlatform, isNull);
         expect(result.matchedDestinations, hasLength(1));
         expect(
           result.matchedDestinations.single.value,

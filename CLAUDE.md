@@ -17,12 +17,14 @@ Invariants that break silently. Check them before you change `verify` or `addPay
 - `test/fixtures/native-eth-uris.json` is the native ETH URI vector list shared by every Branta SDK. Change a vector in all of them together.
 - `test/fixtures/spark-invoices.json` is the Spark invoice list shared by every Branta SDK: parse vectors (what is and is not an invoice) and the derived-key vector (secret and ciphertext). Change a vector in all of them together.
 - `test/fixtures/brand-lookups.json` is the shared-key brand lookup list shared by every Branta SDK: the raw GET body and what `verify` must expose. Change a case in all of them together.
-- Keep parity with every 4.x Branta SDK. A public method added or changed here is mirrored in each of them.
+- Keep parity with every 5.x Branta SDK. A public method added or changed here is mirrored in each of them.
 
 ## Dart specifics
 
 - A logo-domain mismatch throws `BrantaPaymentException`.
-- `setBrand` is the method and `brand` is the wire field. `setChildPlatform` / `Payment.childPlatform` stay only as `@Deprecated` aliases: the setter delegates to `setBrand`, and the effective brand is `brand ?? childPlatform` (internal `effectiveBrand` helper, not exported). Parsing accepts `brand` or `child_platform` and mirrors the value into both fields. Never send `child_platform`.
+- `setBrand` is the method and `brand` is the wire field. `setChildPlatform`, `Payment.childPlatform`, and the `child_platform` field were removed in 5.0. Do not read it from a response, and never send it.
+- API keys are `branta_live_<hex>` (production), `branta_staging_<hex>` (staging) or `branta_dev_<hex>` (localhost). A key whose prefix names another environment than the one set makes `addPayment` throw `BrantaPaymentException` with `reason` `BrantaPaymentExceptionReason.apiKeyWrongEnvironment`, and `isApiKeyValid` return `false`, before any request. A key with no known prefix is not checked. `verify` uses no key and is not checked.
+- `BrantaEnvironment` uses the API hosts (`api.branta.pro`, `api.staging.branta.pro`). `timeout` on `BrantaService` sets the per-call limit (default 30 seconds).
 - `hmacSecret` signs `POST /v2/payments` for platforms with Require HMAC on. It is not deprecated.
 - `DestinationType` is only what `addPayment` accepts. There is no `usdc_ton`. It waits on a named TON USDC jetton master.
 

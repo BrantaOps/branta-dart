@@ -1,6 +1,3 @@
-// These tests exercise the deprecated `setChildPlatform` / `childPlatform` names on purpose.
-// ignore_for_file: deprecated_member_use_from_same_package
-
 import 'dart:convert';
 
 import 'package:branta/branta.dart';
@@ -44,57 +41,21 @@ void main() {
       expect(json['brand'], {'name': 'Acme'});
     });
 
-    test('setChildPlatform produces the identical brand wire body', () {
-      final viaBrand = PaymentBuilder()
-          .addDestination(_address)
-          .setBrand('Acme', logoUrl: _logo, logoLightUrl: _logoLight)
-          .build()
-          .toJson();
-      final viaChild = PaymentBuilder()
-          .addDestination(_address)
-          .setChildPlatform('Acme', logoUrl: _logo, logoLightUrl: _logoLight)
-          .build();
-
-      // The alias delegates: it writes `brand`, not the deprecated field.
-      expect(viaChild.brand?.name, 'Acme');
-      expect(viaChild.childPlatform, isNull);
-      final childJson = viaChild.toJson();
-      expect(childJson['brand'], _expectedBrand);
-      expect(childJson.containsKey('child_platform'), isFalse);
-      // destination ids are random, so compare everything else.
-      expect(childJson['brand'], viaBrand['brand']);
-    });
-
-    test('a Payment built with only childPlatform serializes as brand', () {
+    test('a Payment built with brand serializes as brand', () {
       final payment = Payment(
         destinations: [Destination(value: _address)],
-        childPlatform: const Platform(
-          name: 'Old',
+        brand: const Platform(
+          name: 'Acme',
           logoUrl: _logo,
           logoLightUrl: _logoLight,
         ),
       );
       final json = payment.toJson();
-      expect(json['brand'], {
-        'name': 'Old',
-        'logo_url': _logo,
-        'logo_light_url': _logoLight,
-      });
+      expect(json['brand'], _expectedBrand);
       expect(json.containsKey('child_platform'), isFalse);
     });
 
-    test('brand wins when both brand and childPlatform are set', () {
-      final payment = Payment(
-        destinations: [Destination(value: _address)],
-        brand: const Platform(name: 'New'),
-        childPlatform: const Platform(name: 'Old'),
-      );
-      final json = payment.toJson();
-      expect(json['brand'], {'name': 'New'});
-      expect(json.containsKey('child_platform'), isFalse);
-    });
-
-    test('no brand key when neither field is set', () {
+    test('no brand key when brand is not set', () {
       final json = Payment(destinations: []).toJson();
       expect(json.containsKey('brand'), isFalse);
       expect(json.containsKey('child_platform'), isFalse);
@@ -102,51 +63,43 @@ void main() {
   });
 
   group('Payment.fromJson brand parsing', () {
-    test('parses brand and mirrors it into childPlatform', () {
+    test('parses brand', () {
       final payment = Payment.fromJson({
         'destinations': [],
         'brand': {'name': 'Acme', 'logo_url': _logo},
       });
       expect(payment.brand?.name, 'Acme');
       expect(payment.brand?.logoUrl, _logo);
-      expect(payment.childPlatform?.name, 'Acme');
-      expect(payment.childPlatform?.logoUrl, _logo);
     });
 
-    test('parses child_platform into brand and childPlatform', () {
+    test('ignores child_platform, removed in 5.0', () {
       final payment = Payment.fromJson({
         'destinations': [],
         'child_platform': {'name': 'Old', 'logo_light_url': _logoLight},
       });
-      expect(payment.brand?.name, 'Old');
-      expect(payment.brand?.logoLightUrl, _logoLight);
-      expect(payment.childPlatform?.name, 'Old');
-      expect(payment.childPlatform?.logoLightUrl, _logoLight);
+      expect(payment.brand, isNull);
     });
 
-    test('brand wins when both keys are present', () {
+    test('brand is used when the response also carries child_platform', () {
       final payment = Payment.fromJson({
         'destinations': [],
         'brand': {'name': 'New'},
         'child_platform': {'name': 'Old'},
       });
       expect(payment.brand?.name, 'New');
-      expect(payment.childPlatform?.name, 'New');
     });
 
-    test('a non-map brand falls back to child_platform', () {
+    test('a non-map brand is no brand, even with child_platform', () {
       final payment = Payment.fromJson({
         'destinations': [],
         'brand': 'nope',
         'child_platform': {'name': 'Old'},
       });
-      expect(payment.brand?.name, 'Old');
+      expect(payment.brand, isNull);
     });
 
-    test('neither key leaves both fields null', () {
-      final payment = Payment.fromJson({'destinations': []});
-      expect(payment.brand, isNull);
-      expect(payment.childPlatform, isNull);
+    test('no brand key leaves brand null', () {
+      expect(Payment.fromJson({'destinations': []}).brand, isNull);
     });
   });
 
@@ -173,26 +126,11 @@ void main() {
       await client.postPayment(
         PaymentBuilder()
             .addDestination(_address)
-            .setChildPlatform('Acme', logoUrl: _logo, logoLightUrl: _logoLight)
+            .setBrand('Acme', logoUrl: _logo, logoLightUrl: _logoLight)
             .build(),
       );
 
       expect(body!['brand'], _expectedBrand);
-      expect(body!.containsKey('child_platform'), isFalse);
-    });
-
-    test('POST body for a childPlatform-only Payment sends brand', () async {
-      Map<String, dynamic>? body;
-      final client = clientCapturing((b) => body = b);
-
-      await client.postPayment(
-        Payment(
-          destinations: [Destination(value: _address)],
-          childPlatform: const Platform(name: 'Old'),
-        ),
-      );
-
-      expect(body!['brand'], {'name': 'Old'});
       expect(body!.containsKey('child_platform'), isFalse);
     });
 

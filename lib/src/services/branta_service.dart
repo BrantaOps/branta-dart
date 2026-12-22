@@ -6,7 +6,6 @@ import '../enums/destination_type.dart';
 import '../exceptions/branta_payment_exception.dart';
 import '../exceptions/incomplete_error.dart';
 import '../helpers/branta_extensions.dart';
-import '../helpers/effective_brand.dart';
 import '../classes/uuid_secret_generator.dart';
 import '../classes/qr_parser.dart';
 import '../classes/aes_encryption_service.dart';
@@ -69,7 +68,7 @@ Payment _copyPayment(Payment payment) {
     platformLogoUrl: payment.platformLogoUrl,
     platformLogoLightUrl: payment.platformLogoLightUrl,
     parentPlatform: copyPlatform(payment.parentPlatform),
-    brand: copyPlatform(payment.effectiveBrand),
+    brand: copyPlatform(payment.brand),
   );
 }
 
@@ -87,9 +86,7 @@ bool _addressesMatch(String a, String b, {bool caseSensitive = false}) {
 }
 
 Iterable<QrDestination> _secretKeyDestinations(QRParser parser) =>
-    parser.destinations.where(
-      (d) => d.secretKey && d.value.trim().isNotEmpty,
-    );
+    parser.destinations.where((d) => d.secretKey && d.value.trim().isNotEmpty);
 
 /// The single secret-key address every such instruction agrees on, or null if there is none.
 String? _uniformOnChainAddress(QRParser parser) {
@@ -116,6 +113,8 @@ class BrantaService {
   final SecretGenerator _secretGenerator;
   final bool _ownsHttpClient;
 
+  /// [timeout] is the wall-clock limit for each HTTP call (verify, addPayment, health check). Default 30 seconds.
+  /// A lookup that times out is `incomplete`. A post that times out throws. Ignored when you pass your own `client`.
   BrantaService({
     required BrantaEnvironment environment,
     String? apiKey,
@@ -124,6 +123,7 @@ class BrantaService {
     BrantaClient? client,
     AesEncryption? aesEncryption,
     SecretGenerator? secretGenerator,
+    Duration? timeout,
   }) : _defaultOptions = BrantaApiOptions(
          environment: environment,
          apiKey: apiKey,
@@ -141,7 +141,11 @@ class BrantaService {
                apiKey: apiKey,
                hmacSecret: hmacSecret,
              ),
-           );
+             timeout: timeout,
+           ) {
+    // Checked even when you pass your own `client`, which then ignores it.
+    validateHttpTimeout(timeout);
+  }
 
   /// Closes the HTTP client this service created. A client passed in is left open.
   void close() {
@@ -331,7 +335,8 @@ class BrantaService {
       final type = destination.type;
       if (type == null || !isSecretKeyAddressType(type)) continue;
       // Not the type this scan names (for example bitcoin on an ERC-681 scan) — leave encrypted.
-      if (expectedOnChainTypes != null && !expectedOnChainTypes.contains(type)) {
+      if (expectedOnChainTypes != null &&
+          !expectedOnChainTypes.contains(type)) {
         continue;
       }
       if (encryptionKey == null) continue;
