@@ -54,13 +54,5 @@ class PaymentBuilder {
     return this;
   }
 
-  /// Deprecated alias of [setBrand].
-  @Deprecated('Use setBrand')
-  PaymentBuilder setChildPlatform(
-    String name, {
-    String? logoUrl,
-    String? logoLightUrl,
-  }) => setBrand(name, logoUrl: logoUrl, logoLightUrl: logoLightUrl);
-
   Payment build() => _payment;
 }

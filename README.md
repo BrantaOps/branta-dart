@@ -85,3 +85,31 @@ final service = BrantaService(
   hmacSecret: '<secret>',
 );
 ```
+
+### API key and environment
+
+New keys start with `branta_live_` (production) or `branta_staging_` (staging). If the key's prefix does not match the `environment` you set, `addPayment` throws `BrantaPaymentException` with `reason == BrantaPaymentExceptionReason.apiKeyWrongEnvironment` (`'api_key_wrong_environment'`) before sending anything, and `isApiKeyValid` returns `false`. Keys issued before prefixes existed have none and are not checked.
+
+### Timeout
+
+Each HTTP call stops waiting after 30 seconds. Pass `timeout` to `BrantaService` to change that. It must be a positive `Duration`, or the constructor throws `ArgumentError`. A lookup that times out is `incomplete`. A post that times out throws.
+
+```dart
+final service = BrantaService(
+  environment: BrantaEnvironment.production,
+  apiKey: '<api-key>',
+  timeout: const Duration(seconds: 10),
+);
+```
+
+## Upgrading from 4.x
+
+5.0 has three breaking changes. Nothing else in the public API changed, and the wire format is the same.
+
+1. **`childPlatform` is gone.** Replace `setChildPlatform(...)` with `setBrand(...)`, and read `Payment.brand` instead of `Payment.childPlatform`. The SDK no longer reads `child_platform` from a response.
+2. **New API hosts.** `BrantaEnvironment.production` and `staging` now use `https://api.branta.pro` and `https://api.staging.branta.pro`. If you allow-list outbound hosts, add them. If you sign requests yourself, sign the host you send to. `verifyUrl` and hosted logo URLs carry the new host. The old hosts keep serving the API.
+3. **API keys are checked against the environment.** A key that starts with `branta_live_`, `branta_staging_` or `branta_dev_` must match the `environment` you set. A mismatch throws `api_key_wrong_environment` and `isApiKeyValid` returns `false`, with no request sent. Keys without a prefix are not checked. Use a production key with `production` and a staging key with `staging`.
+
+New and optional: `timeout` on `BrantaService`.
+
+[Changelog](CHANGELOG.md)

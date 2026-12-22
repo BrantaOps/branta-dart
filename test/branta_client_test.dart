@@ -109,11 +109,23 @@ void main() {
       );
     });
 
-    test('catches mismatched child_platform (as brand) logoUrl', () async {
+    test('ignores a child_platform, removed in 5.0', () async {
       final client = clientWithResponse([
         {
           'destinations': destinations,
           'child_platform': {'logo_url': '$otherOrigin/logo.png'},
+        },
+      ]);
+
+      final payments = await client.getPayments('value');
+      expect(payments.single.brand, isNull);
+    });
+
+    test('catches mismatched brand logoUrl', () async {
+      final client = clientWithResponse([
+        {
+          'destinations': destinations,
+          'brand': {'logo_url': '$otherOrigin/logo.png'},
         },
       ]);
 
@@ -129,11 +141,11 @@ void main() {
       );
     });
 
-    test('catches mismatched child_platform (as brand) logoLightUrl', () async {
+    test('catches mismatched brand logoLightUrl', () async {
       final client = clientWithResponse([
         {
           'destinations': destinations,
-          'child_platform': {'logo_light_url': '$otherOrigin/logo-light.png'},
+          'brand': {'logo_light_url': '$otherOrigin/logo-light.png'},
         },
       ]);
 

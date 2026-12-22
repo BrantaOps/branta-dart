@@ -566,7 +566,7 @@ void main() {
       expect(payment.platform, equals('Acme Coffee'));
       expect(
         payment.platformLogoUrl,
-        startsWith('https://staging.guardrail.branta.pro/'),
+        startsWith('https://api.staging.branta.pro/'),
       );
       expect(payment.platformLogoLightUrl, isNull);
       expect(payment.parentPlatform?.name, equals('Branta'));

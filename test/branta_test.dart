@@ -556,14 +556,14 @@ void main() {
     test('production returns correct URL', () {
       expect(
         BrantaEnvironment.production.url,
-        equals('https://guardrail.branta.pro'),
+        equals('https://api.branta.pro'),
       );
     });
 
     test('staging returns correct URL', () {
       expect(
         BrantaEnvironment.staging.url,
-        equals('https://staging.guardrail.branta.pro'),
+        equals('https://api.staging.branta.pro'),
       );
     });
   });
@@ -4036,46 +4036,7 @@ void main() {
       });
       expect(client.lastPosted!.brand, isNot(same(payment.brand)));
       expect(payment.brand?.name, equals('Acme'));
-      expect(payment.childPlatform, isNull);
       expect(payment.destinations.single.value, equals(_bitcoinAddress));
-    });
-
-    test(
-      'a childPlatform-only payment is normalized onto brand in the copy',
-      () async {
-        final payment = Payment(
-          destinations: [Destination(value: _bitcoinAddress, id: 'id-1')],
-          // ignore: deprecated_member_use_from_same_package
-          childPlatform: const Platform(name: 'Old'),
-        );
-
-        await post(payment);
-
-        expect(client.lastPosted!.brand?.name, equals('Old'));
-        expect(client.lastPosted!.toJson()['brand'], {'name': 'Old'});
-        expect(
-          client.lastPosted!.toJson().containsKey('child_platform'),
-          isFalse,
-        );
-        // The caller's object is not rewritten.
-        expect(payment.brand, isNull);
-        // ignore: deprecated_member_use_from_same_package
-        expect(payment.childPlatform?.name, equals('Old'));
-      },
-    );
-
-    test('brand wins over childPlatform in the copy', () async {
-      final payment = Payment(
-        destinations: [Destination(value: _bitcoinAddress, id: 'id-1')],
-        brand: const Platform(name: 'New'),
-        // ignore: deprecated_member_use_from_same_package
-        childPlatform: const Platform(name: 'Old'),
-      );
-
-      await post(payment);
-
-      expect(client.lastPosted!.brand?.name, equals('New'));
-      expect(client.lastPosted!.toJson()['brand'], {'name': 'New'});
     });
   });
 

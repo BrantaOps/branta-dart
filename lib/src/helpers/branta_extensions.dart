@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import '../enums/branta_environment.dart';
 import '../enums/destination_type.dart';
 
 /// `encodeURIComponent`: percent-encode, but leave `! ' ( ) *` alone.
@@ -11,6 +12,26 @@ String encodeUriComponent(String value) {
       .replaceAll('%29', ')')
       .replaceAll('%2A', '*');
 }
+
+// Keys are issued as <prefix><64 hex>. The prefix names the environment that issued the key. Keys issued before
+// prefixes existed have none, and are not checked.
+const List<(String, BrantaEnvironment)> _apiKeyPrefixes = [
+  ('branta_live_', BrantaEnvironment.production),
+  ('branta_staging_', BrantaEnvironment.staging),
+  ('branta_dev_', BrantaEnvironment.localhost),
+];
+
+/// The environment a key was issued for, or null for a key with no recognized prefix.
+BrantaEnvironment? apiKeyEnvironment(String apiKey) {
+  for (final (prefix, environment) in _apiKeyPrefixes) {
+    if (apiKey.startsWith(prefix)) return environment;
+  }
+  return null;
+}
+
+/// `Production`, `Staging`, `Localhost`: the names every Branta SDK uses in messages.
+String environmentLabel(BrantaEnvironment environment) =>
+    environment.name[0].toUpperCase() + environment.name.substring(1);
 
 // One of the five Spark network prefixes, then only Bech32 characters. Letter case is ignored. Checksum and signature
 // are the wallet's job, so they are not checked here.

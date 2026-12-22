@@ -6,13 +6,25 @@ import '../classes/branta_api_options.dart';
 import '../exceptions/branta_payment_exception.dart';
 import '../exceptions/incomplete_error.dart';
 import '../helpers/branta_extensions.dart';
-import '../helpers/effective_brand.dart';
 import '../interfaces/branta_client.dart';
 import '../models/payment.dart';
 import '../sdk_version.dart';
 
 /// Default wall-clock timeout for every HTTP call (GET, POST, health-check).
 const Duration httpTimeout = Duration(seconds: 30);
+
+/// [timeout] must be positive. Null means the 30 second default.
+Duration validateHttpTimeout(Duration? timeout) {
+  if (timeout == null) return httpTimeout;
+  if (timeout <= Duration.zero) {
+    throw ArgumentError.value(
+      timeout,
+      'timeout',
+      'Branta: timeout must be a positive Duration.',
+    );
+  }
+  return timeout;
+}
 
 class HttpBrantaClient implements BrantaClient {
   final http.Client _httpClient;
@@ -22,10 +34,10 @@ class HttpBrantaClient implements BrantaClient {
   HttpBrantaClient({
     required http.Client httpClient,
     required BrantaApiOptions defaultOptions,
-    Duration timeout = httpTimeout,
+    Duration? timeout,
   }) : _httpClient = httpClient,
        _defaultOptions = defaultOptions,
-       _timeout = timeout;
+       _timeout = validateHttpTimeout(timeout);
 
   @override
   Future<List<Payment>> getPayments(
@@ -110,6 +122,8 @@ class HttpBrantaClient implements BrantaClient {
   @override
   Future<bool> isApiKeyValid({BrantaApiOptions? options}) async {
     final baseUrl = _resolveBaseUrl(options);
+    // A key issued for another environment is not valid here. Skip the request.
+    if (_wrongEnvironmentMessage(options) != null) return false;
     final response = await _send(
       'GET',
       Uri.parse('$baseUrl/v2/api-keys/health-check'),
@@ -145,14 +159,16 @@ class HttpBrantaClient implements BrantaClient {
       // IOClient / BrowserClient cancel when abortTrigger completes.
       // MockClient ignores it — race so unit tests still terminate.
       final result = Completer<http.StreamedResponse>();
-      _httpClient.send(request).then(
-        (streamed) {
-          if (!result.isCompleted) result.complete(streamed);
-        },
-        onError: (Object error, StackTrace stack) {
-          if (!result.isCompleted) result.completeError(error, stack);
-        },
-      );
+      _httpClient
+          .send(request)
+          .then(
+            (streamed) {
+              if (!result.isCompleted) result.complete(streamed);
+            },
+            onError: (Object error, StackTrace stack) {
+              if (!result.isCompleted) result.completeError(error, stack);
+            },
+          );
       abort.future.then((_) {
         if (!result.isCompleted) {
           result.completeError(http.RequestAbortedException(url));
@@ -171,6 +187,19 @@ class HttpBrantaClient implements BrantaClient {
     }
   }
 
+  /// Why the API key cannot be used in the configured environment, or null if it can (or there is no key).
+  String? _wrongEnvironmentMessage(BrantaApiOptions? options) {
+    final apiKey = options?.apiKey ?? _defaultOptions.apiKey;
+    final environment = options?.environment ?? _defaultOptions.environment;
+    if (apiKey == null || environment == null) return null;
+    final keyEnvironment = apiKeyEnvironment(apiKey);
+    if (keyEnvironment == null || keyEnvironment == environment) return null;
+    final issued = environmentLabel(keyEnvironment);
+    final set = environmentLabel(environment);
+    return 'This API key was issued for $issued but the SDK is set to $set. '
+        'Use a $set key, or change the environment.';
+  }
+
   Map<String, String> _buildAuthHeaders(
     BrantaApiOptions? options, {
     bool requireApiKey = false,
@@ -179,6 +208,13 @@ class HttpBrantaClient implements BrantaClient {
     if (requireApiKey) {
       final apiKey = options?.apiKey ?? _defaultOptions.apiKey;
       if (apiKey == null) throw const BrantaPaymentException('Unauthorized');
+      final wrongEnvironment = _wrongEnvironmentMessage(options);
+      if (wrongEnvironment != null) {
+        throw BrantaPaymentException(
+          wrongEnvironment,
+          reason: BrantaPaymentExceptionReason.apiKeyWrongEnvironment,
+        );
+      }
       headers['Authorization'] = 'Bearer $apiKey';
     }
     return headers;
@@ -248,8 +284,8 @@ class HttpBrantaClient implements BrantaClient {
         payment.parentPlatform?.logoLightUrl,
         'parentPlatform.logoLightUrl',
       );
-      check(payment.effectiveBrand?.logoUrl, 'brand.logoUrl');
-      check(payment.effectiveBrand?.logoLightUrl, 'brand.logoLightUrl');
+      check(payment.brand?.logoUrl, 'brand.logoUrl');
+      check(payment.brand?.logoLightUrl, 'brand.logoLightUrl');
     }
   }
 

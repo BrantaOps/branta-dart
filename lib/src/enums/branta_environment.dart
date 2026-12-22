@@ -1,6 +1,6 @@
 enum BrantaEnvironment {
-  staging('https://staging.guardrail.branta.pro'),
-  production('https://guardrail.branta.pro'),
+  staging('https://api.staging.branta.pro'),
+  production('https://api.branta.pro'),
   localhost('http://localhost:3000');
 
   const BrantaEnvironment(this.url);
