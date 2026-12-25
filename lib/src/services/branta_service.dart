@@ -156,7 +156,6 @@ class BrantaService {
 
   Future<VerifyResult> verify(String input, {BrantaApiOptions? options}) async {
     final parser = QRParser(input);
-    final lookup = parser.onChainEncryptionText ?? parser.destination ?? '';
 
     try {
       final expectedOnChainAddress = _uniformOnChainAddress(parser);
@@ -164,7 +163,7 @@ class BrantaService {
       if (parser.hasUnverifiableInstruction) {
         return VerifyResult(
           status: VerifyStatus.unknown,
-          verifyUrl: _buildVerifyUrl(options, lookup),
+          verifyUrl: await _unresolvedVerifyUrl(parser, options),
         );
       }
 
@@ -176,7 +175,7 @@ class BrantaService {
         if (expectedOnChainAddress == null && additionalValues.isEmpty) {
           return VerifyResult(
             status: VerifyStatus.unknown,
-            verifyUrl: _buildVerifyUrl(options, lookup),
+            verifyUrl: await _unresolvedVerifyUrl(parser, options),
           );
         }
         final lookedUp = await _lookupByBrantaId(
@@ -194,7 +193,7 @@ class BrantaService {
       if (destination.getDerivedKeyType() == null) {
         return VerifyResult(
           status: VerifyStatus.unknown,
-          verifyUrl: _buildVerifyUrl(options, destination),
+          verifyUrl: await _unresolvedVerifyUrl(parser, options),
         );
       }
 
@@ -203,12 +202,12 @@ class BrantaService {
     } on _TamperedError {
       return VerifyResult(
         status: VerifyStatus.tampered,
-        verifyUrl: _buildVerifyUrl(options, lookup),
+        verifyUrl: await _unresolvedVerifyUrl(parser, options),
       );
     } on IncompleteError {
       return VerifyResult(
         status: VerifyStatus.incomplete,
-        verifyUrl: _buildVerifyUrl(options, lookup),
+        verifyUrl: await _unresolvedVerifyUrl(parser, options),
       );
     }
   }
@@ -292,12 +291,7 @@ class BrantaService {
     BrantaApiOptions? options,
   }) async {
     final normalizedDestination = destinationValue.toLowerCase();
-    final key = normalizedDestination.toNormalizedHash();
-    final lookupValue = await _aesEncryption.encrypt(
-      normalizedDestination,
-      key,
-      deterministicNonce: true,
-    );
+    final lookupValue = await _derivedLookupValue(normalizedDestination);
 
     final payments = await _client.getPayments(lookupValue, options: options);
 
@@ -317,6 +311,39 @@ class BrantaService {
       payments: bound,
       verifyUrl: _buildVerifyUrl(options, lookupValue, keys),
     );
+  }
+
+  Future<String> _derivedLookupValue(String normalizedDestination) =>
+      _aesEncryption.encrypt(
+        normalizedDestination,
+        normalizedDestination.toNormalizedHash(),
+        deterministicNonce: true,
+      );
+
+  /// The link for a result that did not come back from a lookup. It carries `branta_id` or an encrypted value, never a
+  /// readable destination, because opening the link sends its path to Branta. Empty when there is neither.
+  Future<String> _unresolvedVerifyUrl(
+    QRParser parser,
+    BrantaApiOptions? options,
+  ) async {
+    final brantaId = parser.onChainEncryptionText;
+    if (brantaId != null && brantaId.isNotEmpty) {
+      return _buildVerifyUrl(options, brantaId);
+    }
+
+    final destination = parser.destination;
+    if (destination == null || destination.getDerivedKeyType() == null) {
+      return '';
+    }
+    try {
+      return _buildVerifyUrl(
+        options,
+        await _derivedLookupValue(destination.toLowerCase()),
+      );
+    } catch (_) {
+      // Encryption is unavailable. A missing link is better than a readable one, and the status still stands.
+      return '';
+    }
   }
 
   /// True when the on-chain side is bound: either no on-chain address was expected,

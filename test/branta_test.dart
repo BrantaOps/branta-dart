@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:branta/branta.dart';
+import 'package:branta/src/classes/aes_encryption_service.dart';
 import 'package:branta/src/enums/destination_type.dart' hide DestinationType;
 import 'package:branta/src/exceptions/incomplete_error.dart';
 import 'package:branta/src/helpers/aes_gcm_cipher.dart';
@@ -155,6 +156,25 @@ class MockAesEncryption implements AesEncryption {
       'MockAesEncryption: no decrypt setup for ($encryptedValue, $secret)',
     );
   }
+}
+
+class _FailingAesEncryption implements AesEncryption {
+  int succeedFirst;
+  _FailingAesEncryption({this.succeedFirst = 0});
+
+  @override
+  Future<String> encrypt(
+    String value,
+    String secret, {
+    bool deterministicNonce = false,
+  }) async {
+    if (succeedFirst-- > 0) return 'encrypted';
+    throw StateError('encryption is not available');
+  }
+
+  @override
+  Future<String> decrypt(String encryptedValue, String secret) async =>
+      throw StateError('encryption is not available');
 }
 
 class MockSecretGenerator implements SecretGenerator {
@@ -372,7 +392,7 @@ Payment _encryptedPayment(
 
 BrantaService _makeService(
   MockBrantaClient client,
-  MockAesEncryption aes, {
+  AesEncryption aes, {
   SecretGenerator? secretGenerator,
 }) {
   return BrantaService(
@@ -3077,10 +3097,7 @@ void main() {
       final result = await service.verify('bitcoin:$_bitcoinAddress');
       expect(result.status, equals(VerifyStatus.unknown));
       expect(result.payments, isEmpty);
-      expect(
-        result.verifyUrl,
-        equals('http://localhost:3000/v2/verify/$_bitcoinAddress'),
-      );
+      expect(result.verifyUrl, isEmpty);
       expect(client.getPaymentsCalls, isEmpty);
     });
 
@@ -3173,7 +3190,7 @@ void main() {
       expect(result.payments, isEmpty);
       expect(
         result.verifyUrl,
-        equals('http://localhost:3000/v2/verify/$_bolt11Invoice'),
+        equals('http://localhost:3000/v2/verify/$_encryptedBolt11'),
       );
       expect(result.verifyUrl.contains('#'), isFalse);
     });
@@ -3222,7 +3239,7 @@ void main() {
       expect(incomplete.payments, isEmpty);
       expect(
         incomplete.verifyUrl,
-        equals('http://localhost:3000/v2/verify/$_bolt11Invoice'),
+        equals('http://localhost:3000/v2/verify/$_encryptedBolt11'),
       );
     });
 
@@ -3272,6 +3289,126 @@ void main() {
       ]);
       final plain = await service.verify('lightning:$_bolt11Invoice');
       expect(plain.status, equals(VerifyStatus.unknown));
+    });
+
+    test('results with nothing encrypted to link have no verifyUrl', () async {
+      for (final input in [
+        _bitcoinAddress,
+        'bitcoin:$_bitcoinAddress',
+        '0x1111111111111111111111111111111111111111',
+        'not a payment',
+      ]) {
+        final result = await service.verify(input);
+
+        expect(result.status, equals(VerifyStatus.unknown), reason: input);
+        expect(result.verifyUrl, isEmpty, reason: input);
+      }
+      expect(client.getPaymentsCalls, isEmpty);
+    });
+
+    test('incomplete derived-key lookup links the encrypted value', () async {
+      client.getError = const IncompleteError('InternalServerError');
+
+      final result = await service.verify(
+        'lightning:${_bolt11Invoice.toUpperCase()}',
+      );
+
+      expect(result.status, equals(VerifyStatus.incomplete));
+      expect(
+        result.verifyUrl,
+        equals('http://localhost:3000/v2/verify/$_encryptedBolt11'),
+      );
+    });
+
+    test('unlooked-up link is the lookup value of every derived type', () async {
+      final real = _makeService(client, AesEncryptionService());
+      for (final destination in [
+        _bolt11Invoice,
+        'ark1qqexampleaddress',
+        'sp1qqexampleaddress',
+        'spark1${'q' * 150}',
+      ]) {
+        client.getError = const IncompleteError('InternalServerError');
+        final incomplete = await real.verify(destination.toUpperCase());
+        final lookupValue = client.getPaymentsCalls.last.address;
+        final link =
+            'http://localhost:3000/v2/verify/${Uri.encodeComponent(lookupValue)}';
+
+        expect(
+          incomplete.status,
+          equals(VerifyStatus.incomplete),
+          reason: destination,
+        );
+        expect(incomplete.verifyUrl, equals(link), reason: destination);
+      }
+    });
+
+    test(
+      'invoice with an unverifiable instruction links it encrypted',
+      () async {
+        final result = await service.verify(
+          'lightning:$_bolt11Invoice?lno=lno1qqq',
+        );
+
+        expect(result.status, equals(VerifyStatus.unknown));
+        expect(
+          result.verifyUrl,
+          equals('http://localhost:3000/v2/verify/$_encryptedBolt11'),
+        );
+        expect(client.getPaymentsCalls, isEmpty);
+      },
+    );
+
+    test('branta_id is linked ahead of the invoice', () async {
+      final result = await service.verify(
+        'lightning:$_bolt11Invoice?lno=lno1qqq&branta_id=$_encryptedBitcoinAddress',
+      );
+
+      expect(result.status, equals(VerifyStatus.unknown));
+      expect(
+        result.verifyUrl,
+        equals('http://localhost:3000/v2/verify/$_encryptedBitcoinAddress'),
+      );
+      expect(aes.encryptCalls, isEmpty);
+    });
+
+    test('empty branta_id does not hide the encrypted invoice', () async {
+      final result = await service.verify(
+        'lightning:$_bolt11Invoice?lno=lno1qqq&branta_id=',
+      );
+
+      expect(
+        result.verifyUrl,
+        equals('http://localhost:3000/v2/verify/$_encryptedBolt11'),
+      );
+    });
+
+    test(
+      'link encryption failure gives no verifyUrl and does not throw',
+      () async {
+        final failing = _makeService(client, _FailingAesEncryption());
+
+        final result = await failing.verify(
+          'lightning:$_bolt11Invoice?lno=lno1qqq',
+        );
+
+        expect(result.status, equals(VerifyStatus.unknown));
+        expect(result.verifyUrl, isEmpty);
+      },
+    );
+
+    test('link encryption failure does not change the status', () async {
+      // The lookup encrypts once and succeeds. The link's encryption fails.
+      final failing = _makeService(
+        client,
+        _FailingAesEncryption(succeedFirst: 1),
+      );
+      client.getError = const IncompleteError('InternalServerError');
+
+      final result = await failing.verify('lightning:$_bolt11Invoice');
+
+      expect(result.status, equals(VerifyStatus.incomplete));
+      expect(result.verifyUrl, isEmpty);
     });
 
     test('fragment encodes reserved characters', () async {
